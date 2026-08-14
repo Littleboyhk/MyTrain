@@ -343,6 +343,22 @@ class RailkitLiveStatus {
   final int delayMinutes;
   final bool started;
 
+  /// The name RailKit's own status payload gives this train, e.g.
+  /// `CAPE SBC EXPRESS`. Null when the field is absent or blank.
+  ///
+  /// WHY IT IS READ HERE. The route — and with it [Journey.trainName] — usually
+  /// comes from RailRadar, which names 16525 "KSR Bengaluru Express" after its
+  /// destination. RailKit calls the same train `CAPE SBC EXPRESS` in every
+  /// endpoint it has (`trackTrain`, `getAvailability`, `searchTrainBetweenStations`
+  /// — all three verified against captured payloads), which is the form printed on
+  /// a ticket and shown on a platform board. Two providers, two names, and the
+  /// screens were showing whichever one happened to load the route.
+  ///
+  /// COSTS NO QUOTA. `trackTrain` is already polled every 30s for position and
+  /// delay; this reads one more field out of the body that arrives anyway. Same
+  /// reasoning as [coachPositionFromRailkitTrack] below.
+  final String? trainName;
+
   /// Per-station live timing, keyed by UPPERCASE station code.
   ///
   /// Only `type: "stoppage"` entries appear here. RailKit's `intermediate`
@@ -355,6 +371,7 @@ class RailkitLiveStatus {
     required this.statusNote,
     required this.delayMinutes,
     required this.started,
+    this.trainName,
     this.stationStatus = const {},
   });
 }
@@ -559,6 +576,7 @@ RailkitLiveStatus? liveStatusFromRailkitTrack(dynamic data) {
     if (m['timeline'] is! List) return null;
 
     final note = _s(m['statusNote']);
+    final liveName = _s(_first(m, ['trainName', 'train_name']));
     var current = _s(_first(m, [
       'currentStationCode',
       'current_station_code',
@@ -649,6 +667,11 @@ RailkitLiveStatus? liveStatusFromRailkitTrack(dynamic data) {
       started: current.isNotEmpty ||
           hasDepartedStops ||
           !note.toLowerCase().contains('yet to start'),
+      // Both spellings: the deployed payload sends `trainName` (verified on
+      // 16525, 12601, 16528, 16649, 12626), while this repo's older hand-built
+      // fixtures use `train_name`. Blank stays null so a caller can tell
+      // "no name in this response" from an empty label.
+      trainName: liveName.isEmpty ? null : liveName,
       stationStatus: perStation,
     );
   } catch (e) {

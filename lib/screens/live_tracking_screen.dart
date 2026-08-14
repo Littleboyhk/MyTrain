@@ -381,7 +381,14 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
     return TrackingHeaderDelegate(
       topPadding: topPadding,
       trainNumber: train?.number ?? journey?.trainNumber ?? '—',
-      trainName: train?.name ?? journey?.trainName ?? 'Fetching live status…',
+      // JOURNEY FIRST, NOT THE SUMMARY WE WERE OPENED WITH. The journey's name is
+      // RailKit's own (see the note in TrackingController._applyLiveStatus), while
+      // `train` is whatever produced the tap — a fresh search row, or a RECENT
+      // entry restored from shared_preferences whose name was captured on some
+      // earlier day from a different provider and is never refreshed. Preferring
+      // the summary is how a stale "KSR Bengaluru Express" outlived the live
+      // payload that says CAPE SBC EXPRESS.
+      trainName: journey?.trainName ?? train?.name ?? 'Fetching live status…',
       originName: train?.fromName ?? journey?.origin.name ?? '',
       destinationName: train?.toName ?? journey?.destination.name ?? '',
       // LIVE badge active whenever tracking state is ready.
@@ -627,10 +634,17 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
   /// user never sees the sheet at all.
   Future<void> _onChat() async {
     Haptics.tap();
+    // Same precedence as the header and the coach screen: RailKit's name off the
+    // journey, then whatever summary opened this screen.
+    final journey = switch (ref.read(trackingProvider(_trackingArgs))) {
+      TrackingReady(:final journey) => journey,
+      TrackingNoSignal(:final journey) => journey,
+      _ => null,
+    };
     showJourneyChatSheet(
       context,
       trainNumber: _trainNumber,
-      trainName: widget.train?.name ?? 'Express',
+      trainName: journey?.trainName ?? widget.train?.name ?? 'Express',
       // Scopes the room — and therefore the co-passenger count — to this run.
       // Without it the header opens no presence channel at all rather than
       // counting every rider of this train number across every day.

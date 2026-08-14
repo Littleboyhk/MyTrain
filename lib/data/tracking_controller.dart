@@ -18,6 +18,7 @@ import 'railkit_mappers.dart';
 import 'railkit_service.dart';
 import 'railradar_mappers.dart';
 import 'railradar_service.dart';
+import 'recent_trains_service.dart';
 
 /// Identifies which train's tracking screen this state belongs to.
 ///
@@ -443,6 +444,51 @@ class TrackingController extends Notifier<TrackingState> {
             'from the trackTrain payload (${seq.split('-').length} vehicles) — '
             'no extra RailKit request');
       }
+    }
+
+    // THE OPERATOR'S NAME WINS OVER THE ROUTE PROVIDER'S.
+    //
+    // Two providers, two names for one train. The route — and therefore
+    // [Journey.trainName] — normally comes from RailRadar, which names 16525
+    // "KSR Bengaluru Express" after where it ends up. RailKit calls it
+    // `CAPE SBC EXPRESS` in `trackTrain`, `getAvailability` AND
+    // `searchTrainBetweenStations` alike, which is the form on the ticket and on
+    // the platform board, so the same train was reading differently depending on
+    // which screen you were looking at.
+    //
+    // Applied to the journey rather than at each widget on purpose: the tracking
+    // header, the coach screen, the chat sheet and the SOS sheet all read
+    // `journey.trainName`, so one assignment fixes every one of them and there is
+    // no per-screen precedence rule to get wrong later.
+    //
+    // RailRadar's name still shows until the first poll lands, and stays if
+    // RailKit is unavailable, out of quota, or answers schedule-only — a name is
+    // better than no name, and this is the only place that decides.
+    final liveName = live?.trainName;
+    if (liveName != null && liveName != journey.trainName) {
+      debugPrint('[Tracking] ${arg.trainNumber} named "$liveName" by RailKit; '
+          'route provider said "${journey.trainName}"');
+      journey = Journey(
+        trainNumber: journey.trainNumber,
+        trainName: liveName,
+        stations: journey.stations,
+        coachPosition: journey.coachPosition,
+      );
+    }
+
+    // AND WRITE IT BACK TO THE RECENT LIST, which is a stored snapshot that
+    // nothing else ever corrects. Its cards render from whatever name was current
+    // when the train was opened, so a wrong one survives every later launch — the
+    // reported "16525 KSR Bengaluru Express" was exactly that. This is the one
+    // moment the app holds a name it knows to be the operator's, so it is also
+    // the only honest moment to fix the stored copy. Free: no request of its own,
+    // and a no-op when the train was never added.
+    if (liveName != null) {
+      ref.read(recentTrainsProvider.notifier).updateName(
+            arg.trainNumber,
+            liveName,
+            source: TrainNameSource.railkit,
+          );
     }
 
     connectivity.reportReachability(reachable: reachable);    if (reachable) {
