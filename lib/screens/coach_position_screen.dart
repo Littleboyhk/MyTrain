@@ -485,6 +485,51 @@ class _SelectedCoachHeader extends StatelessWidget {
 /// shifting the position number underneath.
 const double _kBlockSlot = 66;
 
+/// Clear space reserved ABOVE the car bodies inside the strip.
+///
+/// WHAT WENT WRONG WITHOUT IT. A horizontal sliver hands each child a TIGHT
+/// cross-axis height equal to the viewport's, so every tile was exactly the
+/// strip's 96dp tall — with its [_kBlockSlot] pinned to the top and 10dp of dead
+/// space stranded at the bottom. A 58dp car body centred in a 66dp slot leaves
+/// only 4dp of headroom, and a SELECTED tile spends more than that: it scales
+/// 1.07 (~2dp) and slides up 0.055 of its height (~3.4dp), putting its painted
+/// top at about -1.4dp. Everything above the viewport's top edge was then cut off
+/// by the ListView, which clips by default — the upward nudge, the
+/// `Positioned(top: -5)` report badge, and the whole 26-blur/3-spread selection
+/// glow. Reported as "the coach cards' top edges are flush against or cut off by
+/// the container boundary".
+///
+/// The `Stack(clipBehavior: Clip.none)` inside [_CoachTile] could not prevent it.
+/// That stack only stops the badge being clipped by the stack's OWN bounds; the
+/// scrollable further up is what was doing the clipping.
+///
+/// This is deliberately taken out of the 10dp that was already being wasted at
+/// the bottom rather than added to the strip's height, so the row moves down
+/// without the strip growing and without anything else on the page shifting. The
+/// tile's intrinsic height is 66 + 6 + 14 = 86, so a 96dp strip minus this
+/// padding fits it exactly.
+///
+/// 10dp covers the hard geometry with room to spare: the selected body lands at
+/// ~8.6dp and its badge, the highest hard element, at ~3.6dp. The glow's soft tail
+/// is far wider than any sane reservation (sigma ≈ 15dp, so ~33dp of visible
+/// spread) and is handled by `Clip.none` on the list instead — the same way every
+/// other glow in the app is allowed to read as ambient light.
+const double _kStripTopHeadroom = 10;
+
+/// Ceiling on the system text scale INSIDE the coach strip.
+///
+/// The strip is a fixed-geometry diagram — 58dp car bodies in a 66dp slot inside a
+/// 96dp band, with a 67px stride that [_CoachStrip._maybeScrollToSelected] and the
+/// golden tests both depend on. Its labels are 2-4 character codes, so unbounded
+/// scaling has nowhere to go and simply clipped the icon off the top of every card
+/// once the column outgrew its box. Measured on the real 16525 sequence at 393dp:
+/// clean to 1.7x, 1dp of overflow at 1.8x, 5dp at 2.0x.
+///
+/// Applies ONLY to the strip. Every other label on this screen, including the
+/// coach detail below it and the Semantics labels a screen reader reads, scales
+/// without a ceiling.
+const double _kStripMaxTextScale = 1.5;
+
 /// Non-passenger vehicles: power car, luggage/brake vans, parcel vans.
 ///
 /// MUST NOT be amber. Amber is the locomotive's nose, and while luggage vans were
@@ -694,7 +739,12 @@ class _CoachStripState extends State<_CoachStrip> {
           Positioned(
             left: 0,
             right: 0,
-            top: _kBlockSlot - 3,
+            // MOVES WITH THE TILES, NECESSARILY. The rail reads as track only
+            // while it sits directly under the wheels. The list below is padded
+            // down by [_kStripTopHeadroom], so the same offset has to apply here —
+            // without it the rail stays at 63dp while the bogies drop to 72dp and
+            // the line crosses the car bodies instead of running beneath them.
+            top: _kStripTopHeadroom + _kBlockSlot - 3,
             child: IgnorePointer(
               child: Column(
                 children: [
@@ -720,7 +770,25 @@ class _CoachStripState extends State<_CoachStrip> {
           ListView.builder(
             controller: _scrollController,
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            // THE TOP-CLIPPING FIX, WIRED IN. A horizontal sliver hands each child
+            // a TIGHT cross-axis height, so this padding is the thing that
+            // actually moves the car bodies down out of the clip — see
+            // [_kStripTopHeadroom] for the measured geometry it is sized against.
+            // Taken out of the 10dp that was already dead at the bottom, so the
+            // strip stays 96dp and nothing else on the page moves.
+            padding: const EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: _kStripTopHeadroom,
+            ),
+            // AND THE GLOW STILL HAS TO ESCAPE. The headroom covers the hard
+            // elements — the nudged car body and its report badge — but the
+            // selection glow is a 26-blur/3-spread shadow whose visible tail is
+            // ~33dp, and reserving that would cost the strip a third of its
+            // height. A scrollable clips by default, which is what cut the glow
+            // off square along the top edge; the tile's own
+            // `Stack(clipBehavior: Clip.none)` never had a say in it.
+            clipBehavior: Clip.none,
             itemCount: total,
             itemBuilder: (context, i) {
               if (synthetic && i == 0) return const _LocoBlock(number: null);
@@ -762,8 +830,12 @@ class _LocoBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final g = context.glass;
-    return SizedBox(
-      width: 76,
+    return MediaQuery.withClampedTextScaling(
+      // Same ceiling as a carriage: this block shares the 58dp body and the 14dp
+      // number slot beneath it. See [_kStripMaxTextScale].
+      maxScaleFactor: _kStripMaxTextScale,
+      child: SizedBox(
+        width: 76,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -822,6 +894,7 @@ class _LocoBlock extends StatelessWidget {
                   ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -886,6 +959,18 @@ class _CarBody extends StatelessWidget {
             ? Border.all(color: Colors.white, width: 2)
             : Border.all(color: Colors.white.withValues(alpha: 0.14), width: 1),
       ),
+      // THE CARD IS A FIXED 58dp BOX AND ITS CONTENT MUST NOT OUTGROW IT.
+      //
+      // The column is icon 15 + 2 + label + 3 + bogies 3, and only the label
+      // scales with the system font setting. Past a point the column is taller
+      // than the box, and because it is centre-aligned the excess is split — so
+      // the icon is cut off the TOP and the bogies off the bottom, which is how
+      // this was reported.
+      //
+      // The ceiling that prevents it is applied once per tile, at
+      // [_kStripMaxTextScale], rather than here: the index badge below this card
+      // and the loco's number are the same fixed-height trap, and one wrapper is
+      // harder to forget than three.
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -958,8 +1043,13 @@ class _CoachTile extends StatelessWidget {
         label: coach.fullLabel,
         child: Padding(
           padding: EdgeInsets.only(right: isLast ? 0 : 5),
-          child: SizedBox(
-            width: 62,
+          child: MediaQuery.withClampedTextScaling(
+            // One ceiling for the whole tile: the 58dp car body, the 14dp index
+            // badge under it, and any label either of them holds. See
+            // [_kStripMaxTextScale].
+            maxScaleFactor: _kStripMaxTextScale,
+            child: SizedBox(
+              width: 62,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1058,6 +1148,7 @@ class _CoachTile extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
             ),
           ),
         ),

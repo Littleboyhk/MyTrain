@@ -444,7 +444,17 @@ void main() {
       await tester.pumpWidget(host(dark: true, coachPosition: k16332));
       await tester.pump(const Duration(milliseconds: 400));
 
-      // Header starts with the rake length, not a coach.
+      // THE HEADER SUMMARISES THE RAKE ONLY WHILE NOTHING IS SELECTED, and the
+      // screen no longer opens in that state: `initState` selects the first
+      // non-engine, non-power-car coach — SLRD/GEN on this rake — "purely so the
+      // strip opens on something", and `_select` toggles. Two taps on M1 therefore
+      // land on "nothing selected": the first moves the selection to M1, the
+      // second releases it. M1 is the 16th vehicle here, so it can never be the
+      // coach initState picked, which is what makes the pair unambiguous.
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.text('M1'));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
       expect(find.text('21 coaches'), findsOneWidget);
 
       await tester.tap(find.text('M1'));

@@ -48,6 +48,27 @@ Widget host({required bool dark, required String sequence, required String train
   );
 }
 
+/// Selects [code] whichever coach the screen opened on.
+///
+/// WHY A SINGLE TAP IS NOT ENOUGH. `initState` opens with a coach already
+/// selected — the first non-engine, non-power-car vehicle, "purely so the strip
+/// opens on something" — and `_select` TOGGLES. On the fixtures below that opening
+/// pick is the sleeper, so `tap(find.text('S1'))` DESELECTS it and no grid is
+/// drawn at all. Tapping [via] first parks the selection on another coach, so the
+/// tap that follows can only mean "select".
+///
+/// The auto-selection itself is deliberate and is not what these tests are about.
+Future<void> selectCoach(
+  WidgetTester tester,
+  String code, {
+  required String via,
+}) async {
+  await tester.tap(find.text(via));
+  await tester.pump(const Duration(milliseconds: 200));
+  await tester.tap(find.text(code));
+  await tester.pump(const Duration(milliseconds: 400));
+}
+
 void main() {
   group('which classes get a grid', () {
     test('sleeper draws 80 berths in 10 bays — the LHB length', () {
@@ -112,9 +133,18 @@ void main() {
   });
 
   group('Garib Rath — refused twice over', () {
-    test('its G-prefixed coaches resolve to unknown, so they self-exclude', () {
+    test('its G-prefixed coaches are typed 3E, which supported refuses', () {
       // Verified on 12258, published as ENG-EOG-G16-...-G1-EOG.
-      expect(coachFor('G1').type, CoachType.unknown);
+      //
+      // The legend names the class rather than leaving it unknown — `G` is
+      // "AC 3-Tier (Garib Rath / Economy)", which is more use to a passenger
+      // reading the strip. So the grid is kept off these coaches by
+      // CoachBerthLayout.supported not listing 3E, NOT by the type being unknown.
+      // Both assertions matter: the first is the reason, the second is the
+      // outcome, and a future widening of `supported` would break them together.
+      expect(coachFor('G1').type, CoachType.ac3Economy);
+      expect(CoachBerthLayout.supported.containsKey(CoachType.ac3Economy),
+          isFalse);
       expect(layoutFor('G1'), isNull);
       expect(layoutFor('G16'), isNull);
     });
@@ -331,8 +361,9 @@ void main() {
       await tester.pumpWidget(
           host(dark: true, sequence: seq, train: 'CAPE SBC EXPRESS'));
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.text('S1'));
-      await tester.pump(const Duration(milliseconds: 400));
+      // S1 is the coach the screen opens on, so it has to be reached via another
+      // one — see [selectCoach].
+      await selectCoach(tester, 'S1', via: 'B1');
       expect(tester.takeException(), isNull);
 
       // The strip is continuous now: no `BAY n` headings breaking it into cards.
@@ -397,8 +428,9 @@ void main() {
           host(dark: true, sequence: seq, train: 'CAPE SBC EXPRESS'));
       await tester.pump(const Duration(milliseconds: 400));
 
-      await tester.tap(find.text('S1'));
-      await tester.pump(const Duration(milliseconds: 400));
+      // Same detour as the sleeper case: S1 is the opening selection, so a bare
+      // tap on it would clear the strip instead of drawing it.
+      await selectCoach(tester, 'S1', via: 'B1');
       expect(find.text('80'), findsWidgets);
 
       await tester.tap(find.text('B1'));

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/journey_presence_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/glass_theme.dart';
 import '../utils/haptics.dart';
@@ -23,10 +25,16 @@ class ChatMessage {
 }
 
 /// Opens the Live Journey Co-Passenger Chat room sheet (verification bypassed for testing).
+///
+/// [journeyDate] (`YYYY-MM-DD`) scopes the room to one train RUN. Passing null is
+/// allowed and means "no room": the header then shows no headcount at all, rather
+/// than pooling every rider of this train number across every day. See
+/// [JourneyPresenceKey].
 Future<void> showJourneyChatSheet(
   BuildContext context, {
   required String trainNumber,
   required String trainName,
+  String? journeyDate,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -36,24 +44,31 @@ Future<void> showJourneyChatSheet(
     builder: (ctx) => _JourneyChatSheetContent(
       trainNumber: trainNumber,
       trainName: trainName,
+      journeyDate: journeyDate,
     ),
   );
 }
 
-class _JourneyChatSheetContent extends StatefulWidget {
+class _JourneyChatSheetContent extends ConsumerStatefulWidget {
   const _JourneyChatSheetContent({
     required this.trainNumber,
     required this.trainName,
+    required this.journeyDate,
   });
 
   final String trainNumber;
   final String trainName;
 
+  /// `YYYY-MM-DD`, or null when the caller does not know which run this is.
+  final String? journeyDate;
+
   @override
-  State<_JourneyChatSheetContent> createState() => _JourneyChatSheetContentState();
+  ConsumerState<_JourneyChatSheetContent> createState() =>
+      _JourneyChatSheetContentState();
 }
 
-class _JourneyChatSheetContentState extends State<_JourneyChatSheetContent> {
+class _JourneyChatSheetContentState
+    extends ConsumerState<_JourneyChatSheetContent> {
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _isFullScreen = false;
@@ -100,6 +115,29 @@ class _JourneyChatSheetContentState extends State<_JourneyChatSheetContent> {
     super.dispose();
   }
 
+  /// Who else is in this room right now.
+  ///
+  /// NO DATE, NO ROOM. A chat room is a train RUN, and without a date there is
+  /// nothing to scope a channel to — so this asks for none rather than opening one
+  /// keyed on the train number alone, which would pool every rider of every day
+  /// into one headcount.
+  ///
+  /// The conditional `ref.watch` is safe here: [_JourneyChatSheetContent.journeyDate]
+  /// is final for the life of the sheet, so the branch cannot flip between builds.
+  JourneyPresence _presence() {
+    final date = widget.journeyDate;
+    if (date == null) return const JourneyPresence.unavailable();
+
+    final async = ref.watch(journeyPresenceProvider(
+      (trainNumber: widget.trainNumber, journeyDate: date),
+    ));
+    return switch (async) {
+      AsyncData(:final value) => value,
+      AsyncError() => const JourneyPresence.unavailable(),
+      _ => const JourneyPresence.connecting(),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final g = context.glass;
@@ -129,76 +167,15 @@ class _JourneyChatSheetContentState extends State<_JourneyChatSheetContent> {
           child: Column(
             children: [
               // Header
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: GlassTheme.accentViolet.withValues(alpha: 0.20),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.forum_rounded,
-                      size: 22,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${widget.trainNumber} ${widget.trainName}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.titleStrong.copyWith(
-                            color: g.textPrimary,
-                            fontSize: 16.5,
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF34C759),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              '18 Co-passengers online · Live Chat',
-                              style: AppText.label.copyWith(
-                                color: g.textMuted,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () {
-                      Haptics.tap();
-                      setState(() => _isFullScreen = !_isFullScreen);
-                    },
-                    icon: Icon(
-                      _isFullScreen
-                          ? Icons.fullscreen_exit_rounded
-                          : Icons.fullscreen_rounded,
-                      color: g.textMuted,
-                      size: 22,
-                    ),
-                    tooltip: _isFullScreen ? 'Exit Fullscreen' : 'Fullscreen',
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(Icons.close_rounded, color: g.textMuted),
-                  ),
-                ],
+              _Header(
+                trainNumber: widget.trainNumber,
+                trainName: widget.trainName,
+                presence: _presence(),
+                isFullScreen: _isFullScreen,
+                onToggleFullScreen: () {
+                  Haptics.tap();
+                  setState(() => _isFullScreen = !_isFullScreen);
+                },
               ),
               const Divider(height: 20, color: Colors.white10),
 
@@ -391,6 +368,132 @@ class _JourneyChatSheetContentState extends State<_JourneyChatSheetContent> {
           ],
         ),
       ).animate().fadeIn(duration: 200.ms).slideY(begin: 0.1, end: 0),
+    );
+  }
+}
+
+
+/// The sheet's title bar: room identity on the left, the two controls on the
+/// right.
+///
+/// WHY EVERY LINE HERE IS FLEXIBLE. Reported as "RIGHT OVERFLOWED BY 6.0 PIXELS"
+/// while tracking 16525 CAPE SBC EXPRESS. The title was already `maxLines: 1` with
+/// an ellipsis and so could not be the culprit — the overflow came from the
+/// subtitle Row nested inside the same [Expanded], whose Text had no flexible
+/// constraint and therefore demanded its full intrinsic width. Both lines now give
+/// way; the 48dp controls never do. Pinned by journey_chat_header_fit_test.dart.
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.trainNumber,
+    required this.trainName,
+    required this.presence,
+    required this.isFullScreen,
+    required this.onToggleFullScreen,
+  });
+
+  final String trainNumber;
+  final String trainName;
+  final JourneyPresence presence;
+  final bool isFullScreen;
+  final VoidCallback onToggleFullScreen;
+
+  /// The subtitle.
+  ///
+  /// A NUMBER ONLY WHEN THERE IS ONE. This line read "18 Co-passengers online"
+  /// with the 18 written into the source, on every train, forever. Presence can
+  /// fail — no backend, no signal, a refused channel — and when it does there is
+  /// no honest figure to print, so the count is dropped rather than guessed.
+  ///
+  /// A solo rider is told they are alone instead of being counted as their own
+  /// co-passenger.
+  static String subtitleFor(JourneyPresence presence) {
+    if (!presence.isLive) return 'Live Chat';
+    final others = presence.coPassengers;
+    if (others <= 0) return 'You\'re the first one here · Live Chat';
+    if (others == 1) return '1 co-passenger online · Live Chat';
+    return '$others co-passengers online · Live Chat';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final g = context.glass;
+    // Green means "this count is live". Anything else and the dot goes quiet with
+    // the number.
+    final dotColor = presence.isLive ? const Color(0xFF34C759) : g.textMuted;
+
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: GlassTheme.accentViolet.withValues(alpha: 0.20),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            Icons.forum_rounded,
+            size: 22,
+            color: Colors.white,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$trainNumber $trainName',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.titleStrong.copyWith(
+                  color: g.textPrimary,
+                  fontSize: 16.5,
+                ),
+              ),
+              Row(
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: dotColor,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  // THE LINE THAT OVERFLOWED. Flexible, and ellipsized.
+                  Expanded(
+                    child: Text(
+                      subtitleFor(presence),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.label.copyWith(
+                        color: g.textMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        IconButton(
+          onPressed: onToggleFullScreen,
+          icon: Icon(
+            isFullScreen
+                ? Icons.fullscreen_exit_rounded
+                : Icons.fullscreen_rounded,
+            color: g.textMuted,
+            size: 22,
+          ),
+          tooltip: isFullScreen ? 'Exit Fullscreen' : 'Fullscreen',
+        ),
+        IconButton(
+          onPressed: () => Navigator.of(context).pop(),
+          icon: Icon(Icons.close_rounded, color: g.textMuted),
+        ),
+      ],
     );
   }
 }

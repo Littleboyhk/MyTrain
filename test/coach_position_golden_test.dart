@@ -182,17 +182,25 @@ void main() {
       final worstCase =
           base.copyWith(mesh: [backdrop, backdrop, backdrop]);
 
-      await tester.pumpWidget(MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          brightness: base.brightness,
-          fontFamily: 'Roboto',
-          extensions: <ThemeExtension<dynamic>>[worstCase],
-        ),
-        home: const CoachPositionScreen(
-          trainNumber: '16332',
-          trainName: 'Mumbai LTT Express',
-          coachPosition: 'ENG-S1-A1-M1',
+      // ProviderScope for the same reason [host] has one: tapping a coach
+      // publishes it to sessionCoachProvider for the SOS sheet, and without a
+      // scope `_select` throws "Bad state: No ProviderScope found" mid-gesture.
+      // The selection still applied — setState runs first — so the capture was
+      // right and only the recorded exception failed the test. This makes the two
+      // agree.
+      await tester.pumpWidget(ProviderScope(
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: ThemeData(
+            brightness: base.brightness,
+            fontFamily: 'Roboto',
+            extensions: <ThemeExtension<dynamic>>[worstCase],
+          ),
+          home: const CoachPositionScreen(
+            trainNumber: '16332',
+            trainName: 'Mumbai LTT Express',
+            coachPosition: 'ENG-S1-A1-M1',
+          ),
         ),
       ));
       await tester.pump(const Duration(milliseconds: 400));

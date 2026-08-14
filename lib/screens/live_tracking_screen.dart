@@ -520,13 +520,20 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
           ),
           SliverToBoxAdapter(child: _OfflineNotice(trainKey: _trainKey)),
           SliverToBoxAdapter(child: _sectionLabel(state)),
-          SliverPadding(
-            padding: const EdgeInsets.only(left: 10, right: 6),
-            sliver: RailTrackTimelineSliver(
-              state: state,
-              scrollController: _scrollController,
-              trainOffsetNotifier: _trainOffset,
-            ),
+          // NO HORIZONTAL PADDING HERE — the rows are full-bleed on purpose.
+          //
+          // This was `SliverPadding(EdgeInsets.only(left: 10, right: 6))`. A
+          // pass-through row paints an opaque tint across its own box, and that
+          // box was the padded one, so the tint stopped 10px short on the left and
+          // 6px short on the right: two strips of untinted background running down
+          // the outside of every "Passes" row, level with the arrival and
+          // departure times. The same inset now lives inside the rows
+          // ([RailMetrics.trackInsetLeft]), which keeps the content exactly where
+          // it was and lets a row background reach the screen edges.
+          RailTrackTimelineSliver(
+            state: state,
+            scrollController: _scrollController,
+            trainOffsetNotifier: _trainOffset,
           ),
           SliverToBoxAdapter(
             child: NextMileTransitCard(
@@ -624,6 +631,10 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
       context,
       trainNumber: _trainNumber,
       trainName: widget.train?.name ?? 'Express',
+      // Scopes the room — and therefore the co-passenger count — to this run.
+      // Without it the header opens no presence channel at all rather than
+      // counting every rider of this train number across every day.
+      journeyDate: _journeyDate,
     );
   }
 

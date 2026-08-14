@@ -63,12 +63,19 @@ class CoachBerthLayout {
   ///  * 1A — cabins and coupes, 24 berths on LHB. No cycle at all.
   ///  * 3E — 83 berths, adds a side-middle berth, tiles nothing.
   ///  * CC / EC / 2S — seats, not berths.
+  ///
+  /// 3E AND 2A WERE ADDED HERE ONCE AND ARE REMOVED AGAIN. Nothing else changed
+  /// with them: [tryBuild] still tiles every class with [BerthBay.bayLength] of
+  /// eight, so a 2A coach came out as 7 bays of 8 — 56 slots on a coach this table
+  /// calls 54, carrying MIDDLE berths, which AC 2-Tier does not have — while the
+  /// heading above the grid read "54 berths · 7 bays". 3E came out as the same
+  /// mod-8 cycle with no side-middle berth, which is the one thing that defines
+  /// the class. Measured, not inferred. Adding a class here is only half the
+  /// change; the cycle has to exist first.
   static const Map<CoachType, ({String code, String name, int lhbBerths})>
       supported = {
     CoachType.sleeper: (code: 'SL', name: 'Sleeper', lhbBerths: 80),
     CoachType.ac3: (code: '3A', name: 'AC 3-Tier', lhbBerths: 72),
-    CoachType.ac3Economy: (code: '3E', name: 'AC 3-Tier Economy', lhbBerths: 80),
-    CoachType.ac2: (code: '2A', name: 'AC 2-Tier', lhbBerths: 54),
   };
 
   /// Coach codes the grid may be drawn for: `S`, `B`, `M`, `G`, `A`, `H` followed by digits.
@@ -77,11 +84,22 @@ class CoachBerthLayout {
   /// Train names that rule the standard cycle out regardless of coach code.
   ///
   /// Garib Rath 3A adds side-middle berths the 8-cycle has no slot for. It is
-  /// usually self-excluding because its coaches are published as `G1`..`G16`,
-  /// which the legend resolves to [CoachType.unknown] — verified on 12258, whose
-  /// sequence is `ENG-EOG-G16-...-G1-EOG`. This is the second line of defence for
-  /// a Garib Rath that publishes `B`-prefixed coaches instead, which we would
-  /// otherwise draw with the wrong cycle and no way to notice.
+  /// usually excluded before this regex is even consulted: its coaches are
+  /// published as `G1`..`G16` — verified on 12258, whose sequence is
+  /// `ENG-EOG-G16-...-G1-EOG` — and the legend types a `G` coach as
+  /// [CoachType.ac3Economy] ("AC 3-Tier (Garib Rath / Economy)"), which is absent
+  /// from [supported] and therefore refused by the spec lookup in [tryBuild].
+  ///
+  /// THE REFUSAL MOVED, THE OUTCOME DID NOT. This used to read that `G` codes
+  /// resolved to [CoachType.unknown] and self-excluded on that basis. They no
+  /// longer do — the legend names the class, which is more use to a passenger
+  /// reading the strip — so what keeps the grid off a Garib Rath is now the
+  /// narrowness of [supported], not the absence of a type. Widening that map
+  /// re-exposes this train.
+  ///
+  /// This regex remains the second line of defence, for a Garib Rath that
+  /// publishes `B`-prefixed coaches instead, which we would otherwise draw with
+  /// the wrong cycle and no way to notice.
   static final RegExp _nonStandardTrain =
       RegExp(r'\bGARIB\s*RATH\b|\bGR\b', caseSensitive: false);
 

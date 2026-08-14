@@ -22,6 +22,12 @@ migrate_working_dir/
 runlog*.txt
 l10n_missing.txt
 
+# Captured live payloads for test/live_marker_verification_test.dart.
+# Deliberately NOT committed: they are dated provider responses, not fixtures.
+# That test skips itself when this directory is absent, so a fresh clone stays
+# green; re-capture with .livecheck/poll.ps1 to run it again.
+.livecheck/
+
 # IntelliJ related
 *.iml
 *.ipr
@@ -48,3 +54,9 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Golden-test diff artifacts. `matchesGoldenFile` writes four PNGs per failing
+# case here — masterImage, testImage, maskedDiff, isolatedDiff — which are
+# debugging output for one run, not reference images. The references live in
+# test/goldens/ and stay tracked.
+/test/failures/
