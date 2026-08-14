@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 import '../../theme/glass_theme.dart';
-import '../../theme/motion.dart';
 import 'rail_track_layout.dart';
 import 'rail_track_painter.dart';
+import 'train_marker.dart';
 
-/// The invisible, tappable stand-in for a run of collapsed stations.
+/// The inert stand-in for a run of collapsed stations.
 ///
 /// The row's height is the *real* proportional distance the hidden stations span
 /// (floored at the 44px tap target), so collapsing stops hides rows without
@@ -16,142 +16,100 @@ import 'rail_track_painter.dart';
 /// The track runs through this row at full height exactly as it does through a
 /// station row, but nothing else is drawn: no pill, no label, no dot. A collapsed
 /// run reads as an unbroken stretch of track with no stops marked on it, which is
-/// what it is. The whole row is the tap target — the [GestureDetector] is opaque
-/// and fills it — and tapping anywhere along that stretch expands the run.
+/// what it is.
 ///
-/// There is no longer a "hide N stations" pill: the same run also expands, and
-/// **folds back**, by tapping the significant station above it (design.md
-/// section 6.2). That station is the only way to collapse again, since an
-/// expanded run fills this space with its revealed rows and leaves no empty track
-/// here to tap.
+/// NOT INTERACTIVE, DELIBERATELY. This row used to be the tap target that expanded
+/// the run, with a hover highlight and a click cursor as its only affordance. On a
+/// pointer device that highlight was an ~18%-white rounded rectangle with nothing
+/// inside it, sitting between two stations: it read as a card that had failed to
+/// load rather than as a control, and was reported as a stray widget. Expanding is
+/// owned entirely by the station row above now — its "+N" cue is visible at rest,
+/// and its whole surface is the trigger. See [RailStationRow.onToggleLocals].
 ///
-/// The trade is discoverability: with nothing drawn at rest there is no visual
-/// hint the gesture exists. A faint hover highlight and a click cursor are the
-/// only mitigation, and only appear under a pointer. The [Semantics] label is the
-/// screen-reader equivalent, and is why this row is still a labelled button even
-/// while blank.
-class RailGapRow extends StatefulWidget {
+/// ITS SCREEN-READER LABEL MOVED WITH THE GESTURE. This row announced
+/// "passes N stations, expand to show them on the track". The owning station row
+/// now carries that, including the passes-versus-stops wording, via
+/// `RailStationItem.hiddenArePassThrough` — so nothing about the run became
+/// unreachable when this row went silent.
+class RailGapRow extends StatelessWidget {
   const RailGapRow({
     super.key,
-    required this.count,
-    required this.passThrough,
     required this.segmentState,
-    required this.onTap,
     this.rowTop = 0,
     this.height = RailMetrics.gapRowHeight,
+    this.markerOffset,
+    this.markerStationName = '',
+    this.markerArrived = false,
   });
 
   /// This row's offset from the top of the track.
   ///
-  /// Not used for painting: the bar is a flat colour, so unlike the old tie
-  /// ladder there is no phase to carry across the gap. Kept so the sliver can
-  /// hand every row its offset uniformly.
+  /// Not used for painting the bar: it is a flat colour, so unlike the old tie
+  /// ladder there is no phase to carry across the gap. It IS used to place the
+  /// train marker, which this row can own — see [markerOffset].
   final double rowTop;
 
-  final int count;
-
-  /// The hidden rows are stations the train passes without stopping, so the
-  /// wording says so rather than calling them stops.
-  final bool passThrough;
-
   final TrackSegmentState segmentState;
-  final VoidCallback onTap;
 
   /// From the layout model: the distance the hidden run really covers.
   final double height;
 
-  @override
-  State<RailGapRow> createState() => _RailGapRowState();
-}
+  /// Animated marker position in track space, or null when no marker is drawn.
+  ///
+  /// A COLLAPSED RUN REALLY DOES GET HANDED THE MARKER, ROUTINELY. Ownership is
+  /// by the marker's bottom edge ([TrainMarkerSlot.localYFor]), so the row that
+  /// the layout anchored the train to passes it down whenever the ring's bottom
+  /// edge clears that row — and the row below the train's own row is very often
+  /// exactly this one, because the station the train just left is force-revealed
+  /// out of a collapsed run and the rest of that run stays folded here.
+  ///
+  /// This row had no marker code at all, so in that case nothing on screen drew
+  /// the train while the layout still reported a position. That is the whole
+  /// reason these three parameters exist.
+  final Animation<double>? markerOffset;
 
-class _RailGapRowState extends State<RailGapRow> {
-  bool _hovered = false;
-  bool _pressed = false;
-
-  String get _label {
-    final count = widget.count;
-    return widget.passThrough
-        ? (count == 1 ? 'passes 1 station' : 'passes $count stations')
-        : (count == 1 ? '1 stop' : '$count stops');
-  }
-
-  /// Strength of the highlight. Zero at rest — the row must read as empty track
-  /// until a pointer is actually over it.
-  double get _highlight {
-    if (_pressed) return 1;
-    return _hovered ? 0.55 : 0;
-  }
+  final String markerStationName;
+  final bool markerArrived;
 
   @override
   Widget build(BuildContext context) {
-    final g = context.glass;
-    final colWidth = RailMetrics.timeColWidth(context);
-
-    return Semantics(
-      container: true,
-      button: true,
-      // The row carries no text and the bar is excluded from semantics, so this
-      // label is the only channel through which the hidden run is reachable.
-      label: '$_label, expand to show them on the track',
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          onTapDown: (_) => setState(() => _pressed = true),
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          child: SizedBox(
-            // Must stay exactly RailItem.height: RailTrackLayout.offsetOfItem
-            // computes every scroll offset analytically from the declared
-            // heights, so a row that renders taller or shorter than it declared
-            // sends auto-scroll and the locator pill to the wrong place.
-            height: widget.height,
+    return SizedBox(
+      // Must stay exactly RailItem.height: RailTrackLayout.offsetOfItem computes
+      // every scroll offset analytically from the declared heights, so a row that
+      // renders taller or shorter than it declared sends auto-scroll and the
+      // locator pill to the wrong place.
+      height: height,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // UNCHANGED WHEN THE TAP WENT AWAY, AND ON PURPOSE. The rail's
+          // continuity across this row is the shared gutter origin plus
+          // RailTrackPainter.seamBleed; none of that was part of the affordance,
+          // so none of it moved.
+          //
+          // Inset by the shared gutter origin, exactly as the station row is: this
+          // row has no time columns of its own, but the gutter it continues has to
+          // line up with theirs or the route shows two bars.
+          Positioned(
+            left: RailMetrics.gutterLeft(context),
+            top: 0,
+            bottom: 0,
+            width: RailMetrics.gutterWidth,
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-                // The track runs straight through a collapsed run at full
-                // height, so the route reads as continuous even where the
-                // individual stops are folded away.
-                //
-                // Inset by the time column, exactly as the station row is: this
-                // row has no time columns of its own, but the gutter it continues
-                // has to line up with theirs or the route shows two bars.
-                Positioned(
-                  left: colWidth,
-                  top: 0,
-                  bottom: 0,
-                  width: RailMetrics.gutterWidth,
-                  child: const RailTrackPaint(),
-                ),
-
-                // Pointer feedback — never a hit-test participant: the opaque
-                // GestureDetector above owns the row.
-                Positioned(
-                  left: colWidth + RailMetrics.gutterWidth,
-                  right: 10,
-                  top: 2,
-                  bottom: 2,
-                  child: IgnorePointer(
-                    child: AnimatedOpacity(
-                      opacity: _highlight,
-                      duration: Motion.fast,
-                      curve: Motion.standard,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: g.fill,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    ),
-                  ),
+                const Positioned.fill(child: RailTrackPaint()),
+                TrainMarkerSlot(
+                  offset: markerOffset,
+                  rowTop: rowTop,
+                  rowHeight: height,
+                  stationName: markerStationName,
+                  arrived: markerArrived,
                 ),
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -170,22 +128,32 @@ class RailDayDividerRow extends StatelessWidget {
     required this.segmentState,
     this.rowTop = 0,
     this.height = RailMetrics.dayDividerHeight,
+    this.markerOffset,
+    this.markerStationName = '',
+    this.markerArrived = false,
   });
 
   final int dayNumber;
   final TrackSegmentState segmentState;
 
-  /// Offset from the top of the track. Not used for painting — the bar is a flat
-  /// colour with no phase to align — but kept so the sliver passes every row its
-  /// offset uniformly.
+  /// Offset from the top of the track. Not used for painting the bar — it is a
+  /// flat colour with no phase to align — but it does place the train marker,
+  /// which this row can own; see [RailGapRow.markerOffset].
   final double rowTop;
 
   final double height;
 
+  /// Animated marker position in track space, or null when no marker is drawn.
+  /// A train that is mid-segment across a midnight boundary hands its marker to
+  /// this row, which — like [RailGapRow] — could not draw one.
+  final Animation<double>? markerOffset;
+
+  final String markerStationName;
+  final bool markerArrived;
+
   @override
   Widget build(BuildContext context) {
     final g = context.glass;
-    final colWidth = RailMetrics.timeColWidth(context);
 
     return SizedBox(
       height: height,
@@ -196,15 +164,29 @@ class RailDayDividerRow extends StatelessWidget {
           // the route does not. Inset to the shared gutter origin so it lines up
           // with the station rows above and below.
           Positioned(
-            left: colWidth,
+            left: RailMetrics.gutterLeft(context),
             top: 0,
             bottom: 0,
             width: RailMetrics.gutterWidth,
-            child: const RailTrackPaint(),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const Positioned.fill(child: RailTrackPaint()),
+                TrainMarkerSlot(
+                  offset: markerOffset,
+                  rowTop: rowTop,
+                  rowHeight: height,
+                  stationName: markerStationName,
+                  arrived: markerArrived,
+                ),
+              ],
+            ),
           ),
           Positioned(
-            left: colWidth + RailMetrics.gutterWidth,
-            right: 10,
+            left: RailMetrics.contentLeft(context),
+            // Clears the row's own content inset as well, now the row is
+            // full-bleed — see [RailMetrics.trackInsetLeft].
+            right: RailMetrics.trackInsetRight + 10,
             top: 0,
             bottom: 0,
             child: Row(

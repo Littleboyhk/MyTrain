@@ -25,7 +25,7 @@ import '../widgets/liquid_glass_button.dart';
 import '../widgets/mesh_background.dart';
 import '../widgets/nearby_stations_sheet.dart';
 import '../widgets/route_mini_visual.dart';
-import '../widgets/static_route_map_visual.dart';
+import '../widgets/route_map_slot.dart';
 import '../widgets/train_number_tag.dart';
 import 'live_tracking_screen.dart';
 import 'pnr_status_screen.dart';
@@ -1994,7 +1994,7 @@ class _TrainCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          StaticRouteMapVisual(
+          RouteMapSlot(
             trainNumber: train.number,
             fromCode: train.fromCode,
             toCode: train.toCode,

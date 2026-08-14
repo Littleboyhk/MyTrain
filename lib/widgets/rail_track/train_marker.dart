@@ -89,3 +89,131 @@ class TrainMarker extends StatelessWidget {
     );
   }
 }
+
+/// The marker layer for ONE row's gutter: draws the train if — and only if —
+/// this row owns it.
+///
+/// EVERY ROW TYPE MUST INCLUDE THIS, AND THAT IS THE WHOLE POINT.
+///
+/// Ownership is decided by the marker's BOTTOM edge (see [localYFor]), which
+/// means the row the layout model anchored the marker to frequently hands it to
+/// the row BELOW. For a long time only [RailStationRow] could draw a marker at
+/// all, so whenever that next row was a [RailGapRow] or a [RailDayDividerRow]
+/// the handoff went into a row with no marker code and the train icon vanished
+/// from the screen — while [RailTrackLayout.trainOffset] kept reporting a
+/// perfectly good position, so the locator pill and auto-scroll still worked and
+/// nothing logged a complaint.
+///
+/// That is why the rule and the widget live here together instead of inside the
+/// station row: any row that paints a slice of track can be handed the marker,
+/// so any row that paints a slice of track has to be able to draw it.
+class TrainMarkerSlot extends StatelessWidget {
+  const TrainMarkerSlot({
+    super.key,
+    required this.offset,
+    required this.rowTop,
+    required this.rowHeight,
+    required this.stationName,
+    required this.arrived,
+    this.isTrackStart = false,
+    this.isTrackEnd = false,
+  });
+
+  /// Animated marker position in track space (pixels from the top of the track).
+  /// Null when no marker should be drawn anywhere.
+  final Animation<double>? offset;
+
+  /// This row's offset from the top of the track, from
+  /// [RailTrackLayout.offsetOfItem].
+  final double rowTop;
+
+  /// The row's DECLARED height from the layout model — not its rendered height.
+  /// The declared heights are what [RailTrackLayout.offsetOfItem] sums, so only
+  /// they tile the track exactly, and only exact tiling guarantees that one row
+  /// owns the marker.
+  final double rowHeight;
+
+  final String stationName;
+  final bool arrived;
+
+  /// This row starts the track (the origin), so it keeps a marker whose bottom
+  /// edge falls above the track entirely.
+  final bool isTrackStart;
+
+  /// This row ends the track (the terminus), so it keeps a marker whose bottom
+  /// edge falls past the end of the track — there is no following row to hand it
+  /// to.
+  final bool isTrackEnd;
+
+  /// Where the marker sits in [rowTop]-relative space, or null when this row does
+  /// not own it.
+  ///
+  /// OWNERSHIP IS BY THE MARKER'S BOTTOM EDGE, NOT ITS CENTRE.
+  ///
+  /// The marker is a [TrainMarker.ringSize] (44px) ring drawn inside ONE row's
+  /// gutter, while rows are only 34–52px tall, so it almost always overflows the
+  /// row that draws it. Rows are siblings in a SliverList and paint in index
+  /// order, and every row paints an opaque track bar across its full height — so
+  /// any part of the marker hanging BELOW its own row is painted over by the next
+  /// row's bar. That is what sliced the icon in half.
+  ///
+  /// Owning by the bottom edge means the marker only ever overflows UPWARDS, into
+  /// rows that have already painted, where later paint wins and the whole marker
+  /// survives. Exactly one row can contain the bottom edge, so there is no
+  /// double-draw either.
+  static double? localYFor({
+    required double markerOffset,
+    required double rowTop,
+    required double rowHeight,
+    bool isTrackStart = false,
+    bool isTrackEnd = false,
+  }) {
+    final localY = markerOffset - rowTop;
+    final localBottom = localY + ringSizeHalf;
+    final owns = (localBottom >= 0 && localBottom < rowHeight) ||
+        (isTrackEnd && localBottom >= rowHeight) ||
+        (isTrackStart && localBottom < 0);
+    return owns ? localY : null;
+  }
+
+  static const double ringSizeHalf = TrainMarker.ringSize / 2;
+
+  @override
+  Widget build(BuildContext context) {
+    final anim = offset;
+    if (anim == null) return const SizedBox.shrink();
+
+    // Scoped to the marker: a poll retargets this animation and repaints the
+    // train, and the rest of the gutter — bar, dot, alarm badge — never rebuilds.
+    return AnimatedBuilder(
+      animation: anim,
+      builder: (context, _) {
+        final localY = localYFor(
+          markerOffset: anim.value,
+          rowTop: rowTop,
+          rowHeight: rowHeight,
+          isTrackStart: isTrackStart,
+          isTrackEnd: isTrackEnd,
+        );
+        if (localY == null) return const SizedBox.shrink();
+
+        return Positioned(
+          left: 0,
+          right: 0,
+          top: localY - ringSizeHalf,
+          height: TrainMarker.ringSize,
+          child: Center(
+            // The marker wraps PulseRing, which repeats for as long as the train
+            // is live. Its own boundary so that perpetual animation repaints only
+            // this 44px ring — the rows deliberately have no repaint boundaries of
+            // their own (see the delegate in rail_track_timeline.dart), so without
+            // this the whole visible list would repaint every pulse frame.
+            child: RepaintBoundary(
+              child: TrainMarker(stationName: stationName, arrived: arrived),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

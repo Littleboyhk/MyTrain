@@ -41,7 +41,7 @@ class RailTrackPainter extends CustomPainter {
   /// passes [RailMetrics.pipCenterY] — no track past the last station.
   final double? endY;
 
-  /// Overlap added to the bottom of a slice that runs to its row's edge.
+  /// Overlap added to any end of a slice that runs to its row's edge.
   ///
   /// WHY AN OVERLAP AND NOT EXACT ABUTMENT. Row heights are the proportional
   /// distance spacing, so they are fractional — a row is 40.7px, not 41. Two
@@ -56,20 +56,32 @@ class RailTrackPainter extends CustomPainter {
   /// indistinguishable from single coverage — with a translucent bar this would
   /// have to snap to device pixels instead.
   ///
-  /// Applied ONLY when [endY] is null, i.e. when the slice runs to the row edge
-  /// because another row continues below it. The terminus passes an explicit
-  /// [endY] and must not bleed past the final dot.
+  /// APPLIED AT BOTH ENDS, not just the bottom. It was bottom-only, which relied
+  /// on every row painting after its predecessor and nothing painting over that
+  /// 1px band in between. Pass-through station rows broke exactly that assumption:
+  /// they carry an opaque background across their full height, which erased the
+  /// previous row's downward bleed before the rail could benefit from it. Bleeding
+  /// upward as well means each slice covers its own top join, so a row can no
+  /// longer be cut off from the one above it by anything a neighbour paints.
+  ///
+  /// Suppressed on an end that has an EXPLICIT bound: [startY] on the origin row
+  /// and [endY] on the terminus mark the real ends of the route, and must stop
+  /// dead at the dot rather than bleed past it.
   static const double seamBleed = 1.0;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final top = startY;
     // Degeneracy is judged on the REAL bounds, before any bleed: a zero-height
     // slice must paint nothing at all, and must not be resurrected into a
     // hairline by the overlap below.
+    final realTop = startY;
     final realBottom = endY ?? size.height;
-    if (realBottom - top <= 0) return;
+    if (realBottom - realTop <= 0) return;
 
+    // startY == 0 / endY == null both mean "this slice runs to the row boundary
+    // because another row continues there", which is precisely where a seam needs
+    // covering. An explicit value means a route end — see [seamBleed].
+    final top = startY == 0 ? realTop - seamBleed : realTop;
     final bottom = endY == null ? realBottom + seamBleed : realBottom;
 
     final cx = size.width / 2;

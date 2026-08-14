@@ -357,6 +357,18 @@ abstract class L10n {
   /// **'SPEEDOMETER SETTINGS'**
   String get sectionSpeedometer;
 
+  /// No description provided for @sectionMapView.
+  ///
+  /// In en, this message translates to:
+  /// **'MAP VIEW'**
+  String get sectionMapView;
+
+  /// No description provided for @sectionSearchResults.
+  ///
+  /// In en, this message translates to:
+  /// **'SEARCH RESULTS'**
+  String get sectionSearchResults;
+
   /// No description provided for @sectionAlarm.
   ///
   /// In en, this message translates to:
@@ -422,6 +434,60 @@ abstract class L10n {
   /// In en, this message translates to:
   /// **'Appears on the tracking screen once you start sharing your location in GPS mode, which is where the speed reading comes from.'**
   String get speedometerRequiresGps;
+
+  /// No description provided for @mapViewSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'Route map on train cards'**
+  String get mapViewSetting;
+
+  /// No description provided for @mapViewSettingHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Show a satellite map of the route in search results'**
+  String get mapViewSettingHint;
+
+  /// Explains why the route map is disabled until the user opts in. Shown under the Map view toggle while it is off.
+  ///
+  /// In en, this message translates to:
+  /// **'Off by default to save mobile data — each map on screen downloads satellite tiles. Turn it on any time.'**
+  String get mapViewOffNote;
+
+  /// Shown under the Map view toggle while it is on, so the data cost is not a surprise.
+  ///
+  /// In en, this message translates to:
+  /// **'Every train card in your search results now loads a satellite map of its route.'**
+  String get mapViewOnNote;
+
+  /// No description provided for @compactResultsSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact search results'**
+  String get compactResultsSetting;
+
+  /// No description provided for @compactResultsSettingHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Fit more trains on screen by tightening each card'**
+  String get compactResultsSettingHint;
+
+  /// Shown under the Compact search results toggle while it is off. States plainly that past-departure dimming is independent of this density preference, so a rider does not turn the switch on expecting to change it.
+  ///
+  /// In en, this message translates to:
+  /// **'Results use the roomy layout. Trains that have already left are dimmed either way — that is not affected by this switch.'**
+  String get compactResultsOffNote;
+
+  /// Shown under the Compact search results toggle while it is on.
+  ///
+  /// In en, this message translates to:
+  /// **'Cards are tighter and the weekday row uses single letters. Same information, more trains per screen.'**
+  String get compactResultsOnNote;
+
+  /// Label on a search result whose running-days schedule excludes today. Deliberately distinct from a train that ran today but has already departed, which is only dimmed and carries no label.
+  ///
+  /// In en, this message translates to:
+  /// **'Not running today'**
+  String get notRunningToday;
 
   /// No description provided for @alarmTone.
   ///
@@ -824,6 +890,12 @@ abstract class L10n {
   /// In en, this message translates to:
   /// **'S,M,T,W,Th,F,Sa'**
   String get weekdayLetters;
+
+  /// Comma-separated weekday abbreviations for the compact results layout, SUNDAY FIRST, exactly 7 items. Must be as short as the script allows — one character per day in Latin scripts, where the repeated T/T and S/S are disambiguated by position. Do not simply copy weekdayLetters here; the whole point is that this variant is narrower.
+  ///
+  /// In en, this message translates to:
+  /// **'S,M,T,W,T,F,S'**
+  String get weekdayLettersCompact;
 
   /// No description provided for @runsUntil.
   ///

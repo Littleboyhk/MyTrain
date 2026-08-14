@@ -70,6 +70,11 @@ void main() {
       expect(s.speedometerEnabled, isTrue);
       expect(s.spotNotifications, isFalse);
       expect(s.alarmTone, AlarmTone.classicBell);
+      // The whole point of the map-view setting: a first-time user gets no
+      // satellite tiles until they ask for them.
+      expect(s.showRouteMap, isFalse);
+      // Density ships tight so more trains fit per screen; opting out persists.
+      expect(s.compactResults, isTrue);
     });
 
     test('stored values win over defaults', () async {
@@ -77,6 +82,7 @@ void main() {
         'settings_use_12_hour': false,
         'settings_suggest_inside_train': false,
         'settings_speedometer': false,
+        'settings_show_route_map': true,
         'settings_alarm_tone': 'hornShort',
       });
       final s = c.read(appSettingsProvider);
@@ -84,6 +90,7 @@ void main() {
       expect(s.use12HourClock, isFalse);
       expect(s.suggestInsideTrain, isFalse);
       expect(s.speedometerEnabled, isFalse);
+      expect(s.showRouteMap, isTrue);
       expect(s.alarmTone, AlarmTone.hornShort);
     });
 
@@ -117,6 +124,15 @@ void main() {
 
       n.setSpeedometerEnabled(false);
       expect(prefs.getBool('settings_speedometer'), isFalse);
+
+      n.setShowRouteMap(true);
+      expect(c.read(appSettingsProvider).showRouteMap, isTrue);
+      expect(prefs.getBool('settings_show_route_map'), isTrue);
+      // And back off again — a one-way switch would trap the user with the
+      // data cost they just turned on.
+      n.setShowRouteMap(false);
+      expect(c.read(appSettingsProvider).showRouteMap, isFalse);
+      expect(prefs.getBool('settings_show_route_map'), isFalse);
 
       n.setAlarmTone(AlarmTone.gentleRise);
       expect(prefs.getString('settings_alarm_tone'), 'gentleRise');

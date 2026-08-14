@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../models/train_summary.dart';
 import '../theme/app_theme.dart';
 import '../theme/glass_theme.dart';
+import 'result_card_style.dart';
 
 /// Shows when a train actually runs.
 ///
@@ -19,7 +20,13 @@ import '../theme/glass_theme.dart';
 /// **Monday-first** (`runsOnWeekday` handles the offset), while the display
 /// order here is Sunday-first to match common Indian rail apps.
 class RunningDaysRow extends StatelessWidget {
-  const RunningDaysRow({super.key, required this.train, this.highlightDate});
+  const RunningDaysRow({
+    super.key,
+    required this.train,
+    this.highlightDate,
+    this.style = const ResultCardStyle(compact: false, dim: false),
+    this.showNotRunningToday = false,
+  });
 
   final TrainSummary train;
 
@@ -30,6 +37,25 @@ class RunningDaysRow extends StatelessWidget {
   /// letter is the useful signal "this train does NOT run on your date".
   final DateTime? highlightDate;
 
+  /// Density and dimming for the card this row belongs to.
+  ///
+  /// Compact mode shrinks the letters and their gaps and switches to the
+  /// single-character weekday labels. The running/not-running GREEN ENCODING
+  /// SURVIVES COMPACT MODE — the row is the only place the card says which days
+  /// the service operates, so collapsing it to "today is bold, everything else
+  /// is grey" would buy a few pixels by deleting the information the row exists
+  /// to carry.
+  final ResultCardStyle style;
+
+  /// Render the "not running today" label in the trailing slot.
+  ///
+  /// SEPARATE FROM [style]'s `dim`, deliberately. A departed train and a train
+  /// that doesn't run today both render muted, but only the second one gets a
+  /// label, because only the second one needs the rider to do something
+  /// different (come back another day rather than catch the next service). The
+  /// caller decides; this widget never infers "departed" from a clock.
+  final bool showNotRunningToday;
+
   /// Display order: Sunday → Saturday, expressed as Dart weekday constants.
   static const List<int> _displayOrder = [
     DateTime.sunday,
@@ -39,6 +65,18 @@ class RunningDaysRow extends StatelessWidget {
     DateTime.thursday,
     DateTime.friday,
     DateTime.saturday,
+  ];
+
+  /// Two-character abbreviations, used at the default density.
+  static const List<String> _fallbackLetters = [
+    'S', 'M', 'T', 'W', 'Th', 'F', 'Sa',
+  ];
+
+  /// Strictly single-character, used in compact mode. `T`/`T` and `S`/`S`
+  /// repeat, which is the standard, universally-read shorthand — position
+  /// disambiguates them.
+  static const List<String> _fallbackLettersCompact = [
+    'S', 'M', 'T', 'W', 'T', 'F', 'S',
   ];
 
   @override
@@ -53,7 +91,10 @@ class RunningDaysRow extends StatelessWidget {
         // Em dash matches the app's existing missing-data convention and stays
         // locale-neutral; daysLabel itself is provider text, never localised.
         train.daysLabel ?? '—',
-        style: AppText.label.copyWith(color: g.textMuted, fontSize: 12.5),
+        style: AppText.label.copyWith(
+          color: style.text(g.textMuted),
+          fontSize: style.compact ? 11.5 : 12.5,
+        ),
       );
     }
 
@@ -63,51 +104,74 @@ class RunningDaysRow extends StatelessWidget {
           Text(
             t.runsDaily,
             style: AppText.label.copyWith(
-              color: g.statusGreen,
-              fontSize: 13,
+              color: style.text(g.statusGreen),
+              fontSize: style.compact ? 12 : 13,
               fontWeight: FontWeight.w700,
             ),
           ),
-          if (train.runsUntilLabel != null) ...[
-            const Spacer(),
-            _untilLabel(g, t),
-          ],
+          ..._trailing(g, t),
         ],
       );
     }
 
     final letters = _letters(t);
     final marked = (highlightDate ?? DateTime.now()).weekday;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final gap = style.compact ? 5.0 : 8.0;
+    return Row(
       children: [
-        Row(
-          children: [
-            for (var i = 0; i < _displayOrder.length; i++) ...[
-              if (i > 0) const SizedBox(width: 8),
-              _dayLetter(
-                g,
-                letters[i],
-                on: train.runsOnWeekday(_displayOrder[i]) ?? false,
-                marked: _displayOrder[i] == marked,
-              ),
-            ],
-            if (train.runsUntilLabel != null) ...[
-              const Spacer(),
-              _untilLabel(g, t),
-            ],
-          ],
-        ),
+        for (var i = 0; i < _displayOrder.length; i++) ...[
+          if (i > 0) SizedBox(width: gap),
+          _dayLetter(
+            g,
+            letters[i],
+            on: train.runsOnWeekday(_displayOrder[i]) ?? false,
+            marked: _displayOrder[i] == marked,
+          ),
+        ],
+        ..._trailing(g, t),
       ],
     );
+  }
+
+  /// The right-hand slot: at most one label, "not running today" winning over
+  /// "runs until X" because it is the fact that changes what the rider does now.
+  ///
+  /// The label is [Expanded] and right-aligned rather than a fixed-width child
+  /// after a [Spacer]. With a Spacer it overflowed the row by 65px as soon as the
+  /// letters and the label together exceeded the card width — which the English
+  /// string already does on a narrow phone, and which a longer translation would
+  /// do everywhere. Expanded lets it ellipsise instead of throwing.
+  List<Widget> _trailing(GlassTheme g, L10n t) {
+    final Widget? label = showNotRunningToday
+        ? Text(
+            t.notRunningToday,
+            textAlign: TextAlign.end,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.label.copyWith(
+              color: g.statusRed.withValues(alpha: 0.85),
+              fontSize: style.compact ? 10.5 : 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          )
+        : train.runsUntilLabel != null
+            ? _untilLabel(g, t)
+            : null;
+
+    if (label == null) return const [];
+    return [
+      SizedBox(width: style.compact ? 6 : 8),
+      Expanded(child: label),
+    ];
   }
 
   /// 7 localized abbreviations, Sunday first. Falls back to English if a
   /// translation is malformed, so the row never renders empty.
   List<String> _letters(L10n t) {
-    final parts = t.weekdayLetters.split(',').map((e) => e.trim()).toList();
+    final raw = style.compact ? t.weekdayLettersCompact : t.weekdayLetters;
+    final parts = raw.split(',').map((e) => e.trim()).toList();
     if (parts.length == 7 && parts.every((p) => p.isNotEmpty)) return parts;
-    return const ['S', 'M', 'T', 'W', 'Th', 'F', 'Sa'];
+    return style.compact ? _fallbackLettersCompact : _fallbackLetters;
   }
 
   Widget _dayLetter(
@@ -116,12 +180,14 @@ class RunningDaysRow extends StatelessWidget {
     required bool on,
     bool marked = false,
   }) {
-    final color = on ? g.statusGreen : g.textMuted.withValues(alpha: 0.55);
+    final color = style.text(
+      on ? g.statusGreen : g.textMuted.withValues(alpha: 0.55),
+    );
     return Text(
       label,
       style: AppText.label.copyWith(
         color: color,
-        fontSize: 12.5,
+        fontSize: style.compact ? 11.5 : 12.5,
         fontWeight: on || marked ? FontWeight.w700 : FontWeight.w500,
         decoration: marked ? TextDecoration.underline : null,
         decorationColor: color,
@@ -132,6 +198,12 @@ class RunningDaysRow extends StatelessWidget {
 
   Widget _untilLabel(GlassTheme g, L10n t) => Text(
         t.runsUntil(train.runsUntilLabel!),
-        style: AppText.label.copyWith(color: g.textMuted, fontSize: 11.5),
+        textAlign: TextAlign.end,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppText.label.copyWith(
+          color: style.text(g.textMuted),
+          fontSize: style.compact ? 10.5 : 11.5,
+        ),
       );
 }

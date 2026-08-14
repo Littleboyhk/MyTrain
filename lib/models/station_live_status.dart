@@ -34,6 +34,7 @@ class StationLegStatus {
   const StationLegStatus({
     this.scheduled,
     this.actual,
+    this.actualIsEstimated = false,
     this.rawDelay = '',
     this.isTerminusSentinel = false,
   });
@@ -49,6 +50,20 @@ class StationLegStatus {
   /// happened.
   final DateTime? actual;
 
+  /// RailKit marked [actual] with a trailing `*`, which means it is an ESTIMATE.
+  ///
+  /// NOT A COSMETIC DETAIL. On a train that has not moved, RailKit reports the
+  /// origin as `current` and echoes the scheduled time back as the actual with a
+  /// `*` and `delay: "On Time"` — observed on 12951 at 04:50 IST for a 17:00
+  /// departure. Stage alone therefore does not make an actual trustworthy: a
+  /// `current` or `passed` station can still carry a starred echo, and colouring
+  /// it green would certify an arrival that has not happened.
+  ///
+  /// So the two conditions are separate: [StationLiveStage.actualIsObserved] says
+  /// the train has reached this station, and this says RailKit is reporting rather
+  /// than guessing. [hasObservedActual] requires both.
+  final bool actualIsEstimated;
+
   /// RailKit's own delay label, verbatim — `"On Time"`, `"15 Min Late"`, or `""`.
   /// Kept as the fallback signal for when [actual] will not parse.
   final String rawDelay;
@@ -60,6 +75,11 @@ class StationLegStatus {
 
   bool get hasScheduled => scheduled != null;
   bool get hasActual => actual != null;
+
+  /// An actual that is safe to present as something that happened: parsed, and
+  /// not one of RailKit's starred estimates. Callers must ALSO check
+  /// [StationLiveStage.actualIsObserved] for the stage.
+  bool get hasObservedActual => actual != null && !actualIsEstimated;
 
   /// Minutes late, computed from the two clock times. Negative means early.
   /// Null when either side is missing.
@@ -147,6 +167,14 @@ const int kDelayThresholdMinutes = 5;
 /// label is consulted only when the times will not parse.
 TimingVerdict verdictFor(StationLegStatus leg, {required bool actualObserved}) {
   if (!actualObserved) return TimingVerdict.unknown;
+
+  // A STARRED ACTUAL EARNS NO VERDICT. RailKit echoes the scheduled time back as
+  // a starred "actual" with `delay: "On Time"` on a station the train has not
+  // reached — including the origin of a train that has not departed, which it
+  // reports as `current`. Both the computed and the labelled paths below would
+  // read that as on time and paint it green, so the estimate is refused before
+  // either runs.
+  if (leg.actualIsEstimated) return TimingVerdict.unknown;
 
   final computed = leg.delayMinutes;
   if (computed != null) {

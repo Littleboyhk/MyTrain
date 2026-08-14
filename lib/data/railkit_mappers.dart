@@ -448,16 +448,30 @@ String? _coachSequence(dynamic raw) {
   return entries.map((e) => e.label).join('-');
 }
 
-/// `"17:05"` (or `"17:05*"`) anchored onto [anchor] plus [dayOffset] days.
+/// `"17:05"`, `"17:00 11-Aug"` or either with a trailing `*`, anchored onto
+/// [anchor] plus [dayOffset] days.
 ///
-/// The trailing `*` is stripped: this file's header records that RailKit marks
-/// some actual times that way. I have not observed one in a live payload —
-/// RailKit's published sample shows none — so this is defensive, not confirmed.
-/// Anything that is not a clock time (`SRC`, `DSTN`, `--`, `""`) yields null
-/// rather than a guessed value.
+/// THE SUFFIX IS REAL AND THIS USED TO REJECT IT. The regex was anchored at both
+/// ends against a bare `HH:MM`, and RailKit actually sends
+/// `"17:00 11-Aug"` — clock, space, day-month. Every scheduled and actual time in
+/// a `trackTrain` timeline therefore parsed as null, which silently disabled the
+/// entire per-station timing feature: no observed actual anywhere, so no green or
+/// red, no computed `delayMinutes`, and the midnight day-offset counter in
+/// [_minuteOfDay] never advanced either. Verified against live payloads for 12951
+/// on 2026-08-11 and 2026-08-12.
+///
+/// The day-month is deliberately NOT used for the date: [dayOffset] already
+/// carries the multi-day roll from the timeline's own ordering, and mixing two
+/// sources of truth for the date is how a station lands a day out.
+///
+/// The `*` is stripped here and read separately by [_isEstimatedTime] — see
+/// [StationLegStatus.actualIsEstimated] for why it must not be discarded.
 DateTime? _clockOnto(String raw, DateTime anchor, int dayOffset) {
   final v = raw.trim().replaceAll('*', '').trim();
-  final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(v);
+  // Anchored at the start, and the tail may be a ` DD-Mon` suffix — but nothing
+  // else. `SRC`, `DSTN`, `--` and `""` still yield null rather than a guess.
+  final m = RegExp(r'^(\d{1,2}):(\d{2})(?:\s+\d{1,2}-[A-Za-z]{3,})?$')
+      .firstMatch(v);
   if (m == null) return null;
   final h = int.tryParse(m.group(1)!) ?? 0;
   final min = int.tryParse(m.group(2)!) ?? 0;
@@ -466,10 +480,21 @@ DateTime? _clockOnto(String raw, DateTime anchor, int dayOffset) {
   return base.add(Duration(days: dayOffset, hours: h, minutes: min));
 }
 
-/// Minutes since midnight for a bare `HH:MM`, or null when it is not a time.
+/// True when RailKit marked this time with a trailing `*`.
+///
+/// OBSERVED MEANING: an estimate, not an observation. On a train that has not
+/// moved, RailKit reports the origin as `current` and echoes the scheduled time
+/// back as the actual with a `*` and `delay: "On Time"` — e.g. 12951 on
+/// 2026-08-12 at 04:50 IST, hours before its 17:00 departure. Painting that green
+/// would certify an arrival that has not happened.
+bool _isEstimatedTime(String raw) => raw.contains('*');
+
+/// Minutes since midnight for `HH:MM`, with the same optional ` DD-Mon` suffix
+/// and `*` as [_clockOnto]. Null when the value is not a time.
 int? _minuteOfDay(String raw) {
   final v = raw.trim().replaceAll('*', '').trim();
-  final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(v);
+  final m = RegExp(r'^(\d{1,2}):(\d{2})(?:\s+\d{1,2}-[A-Za-z]{3,})?$')
+      .firstMatch(v);
   if (m == null) return null;
   final h = int.tryParse(m.group(1)!) ?? 0;
   final min = int.tryParse(m.group(2)!) ?? 0;
@@ -508,6 +533,9 @@ StationLegStatus _legFromRailkit(dynamic raw, DateTime anchor, int dayOffset) {
   return StationLegStatus(
     scheduled: _clockOnto(schedRaw, anchor, dayOffset),
     actual: _clockOnto(actualRaw, anchor, dayOffset),
+    // The `*` RailKit puts on an estimate. Read from the raw string, because
+    // [_clockOnto] strips it to parse the clock.
+    actualIsEstimated: _isEstimatedTime(actualRaw),
     rawDelay: _s(m['delay']),
     isTerminusSentinel: sentinel,
   );

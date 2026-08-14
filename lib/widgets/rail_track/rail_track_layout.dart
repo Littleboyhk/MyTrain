@@ -62,9 +62,42 @@ class RailMetrics {
     return scaled.clamp(base, base * 1.9);
   }
 
+  /// Horizontal insets between the edge of a track row and its content.
+  ///
+  /// OWNED BY THE ROW, NOT BY THE HOST — AND THAT IS THE WHOLE POINT. These used
+  /// to be a `SliverPadding(left: 10, right: 6)` around the timeline in
+  /// live_tracking_screen.dart. That made every row box 16px narrower than the
+  /// screen, and a pass-through row's background fill spans its row box, so the
+  /// tint stopped 10px short on the left and 6px short on the right: two strips of
+  /// untinted background down the outside of every "Passes" row, level with the
+  /// arrival and departure times. Nothing inside the row could reach them, because
+  /// the padding was an ancestor.
+  ///
+  /// So the rows are full-bleed and inset their own content instead. A row
+  /// background now spans the real screen width, and everything drawn inside it
+  /// sits exactly where the SliverPadding used to put it.
+  ///
+  /// Asymmetric because that is what the padding was — the gutter needs a little
+  /// more clearance on the left than the times do on the right.
+  ///
+  /// Any row that draws content resolves its left edge from [gutterLeft] or adds
+  /// these directly; do not reintroduce padding above the rows.
+  static const double trackInsetLeft = 10;
+  static const double trackInsetRight = 6;
+
+  /// Left edge of the gutter, measured from the row's own left edge.
+  ///
+  /// THE ONE X-ORIGIN FOR THE TRACK. Station, gap and day-divider rows all
+  /// position their bar here. It used to be spelled `timeColWidth(context)` at
+  /// each call site, which was already the cause of one bug (two parallel bars,
+  /// see the alignment group in rail_track_timeline_test.dart) and would silently
+  /// drop [trackInsetLeft] now the rows are full-bleed.
+  static double gutterLeft(BuildContext context) =>
+      trackInsetLeft + timeColWidth(context);
+
   /// Left edge of the content column that sits right of the gutter.
   static double contentLeft(BuildContext context) =>
-      timeColWidth(context) + gutterWidth;
+      gutterLeft(context) + gutterWidth;
 
   /// Width of the solid track bar.
   static const double barWidth = 10;
@@ -134,6 +167,24 @@ class RailMetrics {
   /// against the top of the row. That is why [contentTopPad] moves the text down
   /// to meet the dot, rather than the dot moving up to meet the text.
   static const double pipCenterY = 26;
+
+  /// Vertical centre of a PASS-THROUGH row's dot, measured from the row top.
+  ///
+  /// Pass rows are [minorStationRowHeight] tall rather than [stationRowHeight],
+  /// so their name line — and therefore their dot — sits higher than
+  /// [pipCenterY].
+  ///
+  /// 15, not 14: the row used to carry 1px of vertical padding with the dot
+  /// positioned inside it, which put the real centre at 15 in row space. The
+  /// padding is gone (it was cutting the rail) so the 1px is folded in here.
+  ///
+  /// LIVES HERE BECAUSE THE MARKER NEEDS IT TOO. It was private to
+  /// [RailStationRow], so [RailStationItem.pipCenterY] returned 26 for every row
+  /// type — which put the train marker 11px BELOW the dot it is meant to be
+  /// sitting on for a pass-through, and pushed the 44px ring's bottom edge out of
+  /// the 40px row, handing the marker to the row below (usually the collapsed
+  /// remainder of the pass-through run, which could not draw it).
+  static const double minorPipCenterY = 15;
 
   /// Top padding applied to a station row's text — both time columns and the
   /// centre block together, so they stay on one baseline.
@@ -220,6 +271,7 @@ class RailStationItem extends RailItem {
     required this.spacerBelow,
     required super.height,
     this.hiddenAfterCount = 0,
+    this.hiddenArePassThrough = false,
   });
 
   final int stationIndex;
@@ -237,6 +289,20 @@ class RailStationItem extends RailItem {
   /// another significant one.
   final int hiddenAfterCount;
 
+  /// Whether the run counted by [hiddenAfterCount] is stations the train passes
+  /// without stopping, rather than brief halts it does stop at.
+  ///
+  /// EXISTS FOR THE SCREEN READER, AND MIRRORS [RailGapItem.passThrough]. Both
+  /// come from the same route-level `hasPassThrough` test, so a route is either a
+  /// RailRadar one whose collapsed runs are genuine pass-through points or a
+  /// RailKit-only one whose runs are 1-minute halts — never a mix. The pass-through
+  /// tint makes that distinction visible; this is how it reaches a listener.
+  ///
+  /// It used to live only on [RailGapItem], which exists only while a run is
+  /// COLLAPSED. The station row advertises its run in both states, so the flag has
+  /// to be on the row that owns it.
+  final bool hiddenArePassThrough;
+
   @override
   final TrackSegmentState segmentState;
 
@@ -251,7 +317,16 @@ class RailStationItem extends RailItem {
   final double spacerBelow;
 
   /// Where the train marker sits when it is exactly at this station.
-  double get pipCenterY => RailMetrics.pipCenterY;
+  ///
+  /// MUST AGREE WITH THE DOT THE ROW ACTUALLY DRAWS. Keyed off
+  /// [Station.isPassThrough] — the same field [RailTrackLayout.build] uses to
+  /// pick between [RailMetrics.stationRowHeight] and
+  /// [RailMetrics.minorStationRowHeight], and the same one
+  /// [RailStationRow] uses to place its dot. It returned [RailMetrics.pipCenterY]
+  /// unconditionally, so on a pass-through the train sat 11px below its own dot.
+  double get pipCenterY => station.isPassThrough
+      ? RailMetrics.minorPipCenterY
+      : RailMetrics.pipCenterY;
 
   /// Bottom of the stretch of track this row owns.
   double get segmentBottomY => height;
@@ -592,6 +667,10 @@ class RailTrackLayout {
         spacerBelow: 0,
         height: baseHeight,
         hiddenAfterCount: runCountAfter[index] ?? 0,
+        // Same source as RailGapItem.passThrough, deliberately: one route-level
+        // decision, so the two rows can never disagree about what they describe.
+        // Meaningless when hiddenAfterCount is 0, and unread there.
+        hiddenArePassThrough: hasPassThrough,
       ));
 
       // Insert the divider after this station when the next one crosses a day

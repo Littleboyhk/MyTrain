@@ -140,6 +140,12 @@ class L10nMr extends L10n {
   String get sectionSpeedometer => 'SPEEDOMETER SETTINGS';
 
   @override
+  String get sectionMapView => 'MAP VIEW';
+
+  @override
+  String get sectionSearchResults => 'SEARCH RESULTS';
+
+  @override
   String get sectionAlarm => 'ALARM SETTINGS';
 
   @override
@@ -175,6 +181,39 @@ class L10nMr extends L10n {
   @override
   String get speedometerRequiresGps =>
       'Appears on the tracking screen once you start sharing your location in GPS mode, which is where the speed reading comes from.';
+
+  @override
+  String get mapViewSetting => 'Route map on train cards';
+
+  @override
+  String get mapViewSettingHint =>
+      'Show a satellite map of the route in search results';
+
+  @override
+  String get mapViewOffNote =>
+      'Off by default to save mobile data — each map on screen downloads satellite tiles. Turn it on any time.';
+
+  @override
+  String get mapViewOnNote =>
+      'Every train card in your search results now loads a satellite map of its route.';
+
+  @override
+  String get compactResultsSetting => 'Compact search results';
+
+  @override
+  String get compactResultsSettingHint =>
+      'Fit more trains on screen by tightening each card';
+
+  @override
+  String get compactResultsOffNote =>
+      'Results use the roomy layout. Trains that have already left are dimmed either way — that is not affected by this switch.';
+
+  @override
+  String get compactResultsOnNote =>
+      'Cards are tighter and the weekday row uses single letters. Same information, more trains per screen.';
+
+  @override
+  String get notRunningToday => 'Not running today';
 
   @override
   String get alarmTone => 'Alarm tone';
@@ -412,6 +451,9 @@ class L10nMr extends L10n {
 
   @override
   String get weekdayLetters => 'रवि,सोम,मंगळ,बुध,गुरु,शुक्र,शनि';
+
+  @override
+  String get weekdayLettersCompact => 'S,M,T,W,T,F,S';
 
   @override
   String runsUntil(Object date) {

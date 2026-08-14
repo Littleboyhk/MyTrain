@@ -239,7 +239,7 @@ void main() {
           st('E', 210),
         ];
 
-    testWidgets('a gap tap expands the run; the owning station folds it back',
+    testWidgets('the collapsed stretch is inert; the owning station toggles it',
         (tester) async {
       useTallSurface(tester);
       await tester.pumpWidget(harness(ready(route(), fromIndex: 0)));
@@ -254,8 +254,40 @@ void main() {
       expect(find.textContaining('passes'), findsNothing);
       expect(find.textContaining('hide'), findsNothing);
 
-      // Tapping the invisible empty track expands the run.
-      await tester.tap(find.byType(RailGapRow));
+      // NO INPUT OF ANY KIND ON THE STRETCH. It used to own an opaque
+      // GestureDetector plus a MouseRegion, and that MouseRegion's highlight
+      // rendered as an empty ~18%-white card between two stations on any pointer
+      // device — reported twice as a stray widget.
+      expect(
+        find.descendant(
+          of: find.byType(RailGapRow),
+          matching: find.byType(GestureDetector),
+        ),
+        findsNothing,
+        reason: 'the collapsed stretch must not be tappable',
+      );
+      expect(
+        find.descendant(
+          of: find.byType(RailGapRow),
+          matching: find.byType(MouseRegion),
+        ),
+        findsNothing,
+        reason: 'the collapsed stretch must not react to hover',
+      );
+
+      // Tapping it does nothing at all.
+      await tester.tap(find.byType(RailGapRow), warnIfMissed: false);
+      await pumpFrames(tester);
+      expect(find.text('Station P2'), findsNothing);
+      expect(find.byType(RailGapRow), findsOneWidget);
+      expect(
+        tester.widgetList<RailStationRow>(find.byType(RailStationRow)).length,
+        before,
+      );
+
+      // Station B owns the run (the three pass-throughs follow it), and is the
+      // only way to open it.
+      await tester.tap(find.text('Station B'));
       await pumpFrames(tester);
 
       expect(
@@ -264,12 +296,11 @@ void main() {
       );
       expect(find.text('Station P2'), findsOneWidget);
       // Once expanded there is no gap row and no "hide" pill: the revealed rows
-      // fill the space, so folding back is the owning station's job now.
+      // fill the space, so folding back is the owning station's job too.
       expect(find.byType(RailGapRow), findsNothing);
       expect(find.textContaining('hide'), findsNothing);
 
-      // Station B owns the run (the three pass-throughs follow it). Tapping it
-      // folds them away again.
+      // And it folds them away again.
       await tester.tap(find.text('Station B'));
       await pumpFrames(tester);
 
@@ -279,6 +310,68 @@ void main() {
       );
       expect(find.text('Station P2'), findsNothing);
       expect(find.byType(RailGapRow), findsOneWidget);
+    });
+
+    testWidgets('the whole station row toggles the run, not its centre column',
+        (tester) async {
+      // THE POINT OF MOVING THE TRIGGER. The tap target used to be the
+      // name/subtitle block inside _centre, so the time columns and — because the
+      // content Row is crossAxisAlignment.start — the tall empty stretch below a
+      // proportionally-spaced row's content were both dead. With the collapsed
+      // stretch now inert, those misses had nowhere to fall through to.
+      useTallSurface(tester);
+      await tester.pumpWidget(harness(ready(route(), fromIndex: 0)));
+      await pumpFrames(tester);
+
+      Rect rectOf(String code) {
+        final rows = find.byType(RailStationRow);
+        for (var i = 0; i < rows.evaluate().length; i++) {
+          if (tester.widget<RailStationRow>(rows.at(i)).item.station.code ==
+              code) {
+            return tester.getRect(rows.at(i));
+          }
+        }
+        fail('no row rendered for station $code');
+      }
+
+      // Far left: inside the arrival time column, outside the old target.
+      await tester.tapAt(rectOf('B').topLeft + const Offset(6, 12));
+      await pumpFrames(tester);
+      expect(find.text('Station P1'), findsOneWidget);
+
+      // Far right: the departure column folds it back.
+      await tester.tapAt(rectOf('B').topRight + const Offset(-6, 12));
+      await pumpFrames(tester);
+      expect(find.text('Station P1'), findsNothing);
+
+      // And the dead space below the content, of which a tall row has plenty.
+      final r = rectOf('B');
+      await tester.tapAt(Offset(r.center.dx, r.bottom - 4));
+      await pumpFrames(tester);
+      expect(find.text('Station P1'), findsOneWidget);
+    });
+
+    testWidgets('the platform pill still wins over the row gesture',
+        (tester) async {
+      // The widened target now sits under an interactive pill. Hit testing has to
+      // resolve the deepest recognizer first, or crowdsourcing a platform would
+      // silently fold a run instead of opening the vote dialog.
+      useTallSurface(tester);
+      await tester.pumpWidget(harness(ready(route(), fromIndex: 0)));
+      await pumpFrames(tester);
+
+      // Station B's platform pill: '3' comes from st()'s default platform.
+      final pill = find.descendant(
+        of: find.byType(RailStationRow),
+        matching: find.text('3'),
+      );
+      expect(pill, findsWidgets, reason: 'fixture must render a platform pill');
+
+      await tester.tap(pill.first);
+      await pumpFrames(tester);
+
+      expect(find.text('Station P1'), findsNothing,
+          reason: 'tapping the pill must not toggle the run');
     });
 
     testWidgets('tapping the owning station reveals and hides its local run',
@@ -347,12 +440,13 @@ void main() {
       );
     });
 
-    testWidgets('invisible row still announces itself to a screen reader',
+    testWidgets('the owning station announces the run to a screen reader',
         (tester) async {
-      // Nothing is painted, so hover and the click cursor are the only cues a
-      // sighted user gets — and a screen reader user gets neither. Dropping the
-      // announcement along with the pill would remove both the knowledge that
-      // stations exist here and any way to reach them.
+      // THE ANNOUNCEMENT MOVED WITH THE GESTURE. It used to live on the gap row,
+      // which was a labelled button while blank. That row is inert now, so the
+      // station that owns the run is the only channel: without this, a screen
+      // reader user would have neither the knowledge that stations exist here nor
+      // any way to reach them.
       // Disposed inside the test body, not via addTearDown: the framework's
       // end-of-test handle check runs before tearDowns and would fail first.
       final handle = tester.ensureSemantics();
@@ -361,12 +455,93 @@ void main() {
       await tester.pumpWidget(harness(ready(route(), fromIndex: 0)));
       await pumpFrames(tester);
 
+      // Read the owning row's own node. Substring assertions, not anchored ones:
+      // a container node concatenates its merged descendants' labels after a
+      // newline, so the row's label is followed by the station name, the times
+      // and the subtitle.
+      String labelOf(String code) {
+        final rows = find.byType(RailStationRow);
+        for (var i = 0; i < rows.evaluate().length; i++) {
+          if (tester.widget<RailStationRow>(rows.at(i)).item.station.code ==
+              code) {
+            return tester.getSemantics(rows.at(i)).label;
+          }
+        }
+        fail('no row rendered for station $code');
+      }
+
+      // The gap row itself says nothing now.
       expect(
         find.bySemanticsLabel(
           'passes 3 stations, expand to show them on the track',
         ),
-        findsOneWidget,
+        findsNothing,
       );
+
+      // "passes", not "local stations": these are pass-through points, the same
+      // distinction the tint draws visually. Carried by
+      // RailStationItem.hiddenArePassThrough.
+      expect(labelOf('B'), startsWith('Station B,'));
+      expect(labelOf('B'),
+          contains('passes 3 stations without stopping, tap to show'));
+
+      // Opening it flips the label to the way back.
+      await tester.tap(find.text('Station B'));
+      await pumpFrames(tester);
+
+      expect(labelOf('B'),
+          contains('showing 3 stations the train passes, tap to hide'));
+
+      handle.dispose();
+    });
+
+    testWidgets('a run of brief halts is announced as local stations, not passes',
+        (tester) async {
+      // THE OTHER HALF OF THE DISTINCTION. On a RailKit-only route there are no
+      // pass-through entries, so the collapsible rows are 1-minute halts —
+      // stations the train does stop at. Calling those "passes" would be wrong,
+      // and a single shared wording would have to be wrong for one route type or
+      // the other.
+      final handle = tester.ensureSemantics();
+      useTallSurface(tester);
+
+      Station halt(String code, double km) => Station(
+            code: code,
+            name: 'Station $code',
+            distanceFromOriginKm: km,
+            scheduledArrival: DateTime(2026, 7, 19, 6, 0),
+            scheduledDeparture: DateTime(2026, 7, 19, 6, 1),
+            platform: '3',
+            haltMinutes: 1, // isMinorHalt: collapsible, but a real stop
+          );
+
+      await tester.pumpWidget(harness(ready([
+        st('A', 0),
+        st('B', 40),
+        halt('H1', 55),
+        halt('H2', 70),
+        st('C', 110),
+        st('D', 160),
+      ], fromIndex: 0)));
+      await pumpFrames(tester);
+
+      expect(find.byType(RailGapRow), findsOneWidget,
+          reason: 'fixture must actually collapse the brief halts');
+
+      String labelOf(String code) {
+        final rows = find.byType(RailStationRow);
+        for (var i = 0; i < rows.evaluate().length; i++) {
+          if (tester.widget<RailStationRow>(rows.at(i)).item.station.code ==
+              code) {
+            return tester.getSemantics(rows.at(i)).label;
+          }
+        }
+        fail('no row rendered for station $code');
+      }
+
+      expect(labelOf('B'), contains('2 local stations hidden, tap to show'));
+      // Lowercase, so this cannot collide with the visible "Passes" chip.
+      expect(labelOf('B'), isNot(contains('passes')));
 
       handle.dispose();
     });
@@ -818,13 +993,17 @@ void main() {
       await pumpFrames(tester);
 
       // The bug put the gap/divider bar at gutterWidth/2 = 22. The correct
-      // centre clears the whole arrival column first.
+      // centre clears the row's own horizontal inset — which moved into the rows
+      // when they were made full-bleed, see RailMetrics.trackInsetLeft — and then
+      // the whole arrival column.
       final centre = barCentres(tester).first;
       expect(centre, greaterThan(RailMetrics.timeColBase));
       expect(
         centre,
         moreOrLessEquals(
-          RailMetrics.timeColBase + RailMetrics.gutterWidth / 2,
+          RailMetrics.trackInsetLeft +
+              RailMetrics.timeColBase +
+              RailMetrics.gutterWidth / 2,
           epsilon: 0.51,
         ),
       );

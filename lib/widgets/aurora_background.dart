@@ -11,8 +11,14 @@ import '../theme/glass_theme.dart';
 /// colour behind it to refract, so this sits globally behind every route
 /// (injected via `MaterialApp.builder`).
 ///
-/// Orb opacity is tuned per brightness — much lower in dark mode so the app
-/// doesn't bloom purple.
+/// LIGHT ONLY. The orbs are a light-theme effect. `GlassTheme.dark` defines its
+/// mesh as pure `#000000` at all three stops — "signature pure black" — and the
+/// orbs were painting over exactly that: anchored to the corners, but at
+/// 0.8–0.95 of the viewport and spread by a 70-sigma blur, their tails
+/// overlapped in the middle of the screen and summed into a violet haze in the
+/// empty area below the search field. Dimming them does not fix it, because the
+/// haze is the sum of four overlapping tails rather than any one orb being too
+/// strong. So dark mode renders the flat black mesh and nothing else.
 ///
 /// PERFORMANCE — READ BEFORE CHANGING. Because this is mounted behind every
 /// route and its orbs move on every tick, the full-screen
@@ -53,6 +59,22 @@ class _AuroraBackgroundState extends State<AuroraBackground>
   Widget build(BuildContext context) {
     GlassQuality.instance.ensureMonitoring();
 
+    final g = context.glass;
+
+    // Dark mode: the flat black mesh, nothing over it. Also stop the ticker —
+    // it exists only to drift the orbs, and on dark there are none to drift, so
+    // this drops both the vsync tick and the per-frame full-screen blur pass
+    // described above for anyone on the dark theme.
+    if (g.isDark) {
+      if (_c.isAnimating) _c.stop();
+      return Stack(
+        children: [
+          Positioned.fill(child: _base(g)),
+          widget.child,
+        ],
+      );
+    }
+
     return ValueListenableBuilder<bool>(
       valueListenable: GlassQuality.instance.blurEnabled,
       builder: (context, blurAllowed, _) {
@@ -64,32 +86,19 @@ class _AuroraBackgroundState extends State<AuroraBackground>
           _c.stop();
         }
 
-        final g = context.glass;
-        final bool dark = g.isDark;
-        final double oHi = dark ? 0.18 : 0.30;
-        final double oLo = dark ? 0.14 : 0.20;
+        const double oHi = 0.30;
+        const double oLo = 0.20;
 
         return Stack(
           children: [
             // Base gradient — the app's actual backdrop.
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: g.mesh,
-                    stops: const [0.0, 0.5, 1.0],
-                  ),
-                ),
-              ),
-            ),
+            Positioned.fill(child: _base(g)),
             Positioned.fill(
               child: IgnorePointer(
                 child: ClipRect(
                   child: RepaintBoundary(
                     child: blurAllowed
-                        ? _animatedOrbs(g, dark, oHi, oLo)
+                        ? _animatedOrbs(g, oHi, oLo)
                         : _staticOrbs(g, oHi, oLo),
                   ),
                 ),
@@ -102,10 +111,24 @@ class _AuroraBackgroundState extends State<AuroraBackground>
     );
   }
 
+  /// The app's actual backdrop. On dark this is pure black at all three stops,
+  /// so it reads as a flat fill rather than a gradient.
+  Widget _base(GlassTheme g) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: g.mesh,
+          stops: const [0.0, 0.5, 1.0],
+        ),
+      ),
+    );
+  }
+
   /// Full-quality path: drifting orbs behind one shared blur layer.
   Widget _animatedOrbs(
     GlassTheme g,
-    bool dark,
     double oHi,
     double oLo,
   ) {

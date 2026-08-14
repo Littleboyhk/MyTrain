@@ -112,7 +112,13 @@ class _RailTrackTimelineSliverState extends State<RailTrackTimelineSliver>
     _layout = RailTrackLayout.build(
       state: state,
       expandedGaps: _expandedGaps,
-      showMarker: true,
+      // state.live, NOT a hardcoded true. The offline branch of the tracking
+      // controller reports `fromIndex: 0` as a DEFAULT rather than an
+      // observation, so a marker drawn from it is an invented position sitting on
+      // the origin. This was `showMarker: true`, which is why `train marker is
+      // absent when the journey is not live` failed and why the seam tests had to
+      // carve out a marker footprint from fixtures that asked for no marker.
+      showMarker: state.live,
     );
 
     _buildDisplayRows();
@@ -161,8 +167,9 @@ class _RailTrackTimelineSliverState extends State<RailTrackTimelineSliver>
   }
 
   /// Reveal or fold the collapsed run keyed by [gapAfter] — the index of the
-  /// significant station the run sits below. Driven both by tapping that
-  /// station's row and by tapping the invisible empty track of a collapsed gap.
+  /// significant station the run sits below. Driven by tapping anywhere on that
+  /// station's row, which is now the only trigger: the collapsed stretch of track
+  /// below it is inert (see [RailGapRow]).
   void _toggleRun(int gapAfter) {
     Haptics.selection();
     setState(() {
@@ -251,6 +258,27 @@ class _RailTrackTimelineSliverState extends State<RailTrackTimelineSliver>
   }) {
     return SliverList(
       delegate: SliverChildBuilderDelegate(
+        // NO PER-ROW REPAINT BOUNDARIES, AND THIS IS LOAD-BEARING.
+        //
+        // SliverChildBuilderDelegate adds one by default. That puts every row in
+        // its OWN compositing layer, and the rail is only continuous because each
+        // row's bar slice overlaps its neighbour's by RailTrackPainter.seamBleed —
+        // an overlap that only works if both slices land in the same raster at the
+        // same sub-pixel phase. Separate layers are rasterised independently and
+        // composited at an offset the engine may round, and a rounding of a single
+        // pixel cancels a one-pixel overlap exactly, reopening the seam. Whether
+        // it rounds depends on the renderer, the device pixel ratio and the
+        // current scroll phase, which is why the break was intermittent and why it
+        // survived a fix that measured clean under the test rasteriser.
+        //
+        // Painting all rows into one layer removes the variable entirely: the
+        // overlap is then a plain same-layer overdraw of identical opaque colour.
+        //
+        // The cost this normally buys back is repaint isolation, which matters
+        // here for exactly one thing — the train marker's PulseRing animates
+        // forever. That is given its own RepaintBoundary in RailStationRow instead,
+        // so the perpetual animation still does not repaint the list.
+        addRepaintBoundaries: false,
         (context, position) {
           final item = _rows[position];
 
@@ -277,17 +305,28 @@ class _RailTrackTimelineSliverState extends State<RailTrackTimelineSliver>
                   // A significant station with a collapsed run after it toggles
                   // that run on tap; localsExpanded says which way it is.
                   hiddenAfterCount: item.hiddenAfterCount,
+                  hiddenArePassThrough: item.hiddenArePassThrough,
                   localsExpanded: _expandedGaps.contains(item.stationIndex),
                   onToggleLocals: () => _toggleRun(item.stationIndex),
                 ),
               ),
-            RailGapItem() => _gapRow(item, _tops[position]),
+            RailGapItem() => _gapRow(
+                item,
+                _tops[position],
+                markerStation: markerStation,
+                arrived: arrived,
+              ),
             RailDayDividerItem() => RailDayDividerRow(
                 key: ValueKey('day-${item.dayNumber}'),
                 dayNumber: item.dayNumber,
                 segmentState: item.segmentState,
                 rowTop: _tops[position],
                 height: item.height,
+                // Every row type gets the marker: ownership is by its bottom
+                // edge, so a train mid-segment across midnight lands here.
+                markerOffset: _markerAnim,
+                markerStationName: markerStation,
+                markerArrived: arrived,
               ),
           };
 
@@ -295,11 +334,25 @@ class _RailTrackTimelineSliverState extends State<RailTrackTimelineSliver>
             position: position,
             duration: Motion.listItem,
             delay: Motion.listStagger,
-            child: SlideAnimation(
-              verticalOffset: 26,
-              curve: Motion.standard,
-              child: FadeInAnimation(curve: Motion.standard, child: child),
-            ),
+            // FADE ONLY — NO SlideAnimation HERE.
+            //
+            // This used to be a SlideAnimation(verticalOffset: 26) wrapping a
+            // FadeInAnimation. Every row paints its own slice of the track bar and
+            // continuity depends on adjacent slices meeting, so translating a row
+            // translates its slice: a row mid-animation sat up to 26px away from
+            // where the rail expected it, leaving an open break in the track.
+            //
+            // And it was not a one-off cost at first paint. flutter_staggered_
+            // animations drives these from an AnimationController created in the
+            // child's State, and a SliverChildBuilderDelegate builds rows on
+            // demand — so every row rebuilt a fresh State and replayed the slide
+            // each time it scrolled back into view. The rail visibly came apart at
+            // essentially every station while scrolling, which is what this fixes.
+            //
+            // The fade stays: opacity does not move a slice, and the 1px
+            // RailTrackPainter.seamBleed overlap is the same opaque colour on both
+            // sides of a join, so a partially faded row still reads as continuous.
+            child: FadeInAnimation(curve: Motion.standard, child: child),
           );
         },
         childCount: _rows.length,
@@ -307,18 +360,28 @@ class _RailTrackTimelineSliverState extends State<RailTrackTimelineSliver>
     );
   }
 
-  Widget _gapRow(RailGapItem item, double rowTop) {
+  Widget _gapRow(
+    RailGapItem item,
+    double rowTop, {
+    required String markerStation,
+    required bool arrived,
+  }) {
     // A RailGapItem is only ever emitted for a COLLAPSED run — an expanded run is
-    // rendered as its revealed station rows — so this is always the invisible
-    // tappable track, carrying the proportional distance the hidden run spans.
+    // rendered as its revealed station rows — so this is always the inert stretch
+    // of track, carrying the proportional distance the hidden run spans. The
+    // station row above owns the toggle; this row takes no input at all.
+    //
+    // It does, however, draw the train when the marker's bottom edge lands in it,
+    // which happens constantly: the station the train just left is force-revealed
+    // out of a run and the remainder of that run is this row, directly below.
     return RailGapRow(
       key: ValueKey('gap-${item.gapAfter}'),
-      count: item.hidden.length,
-      passThrough: item.passThrough,
       segmentState: item.segmentState,
       rowTop: rowTop,
       height: item.height,
-      onTap: () => _toggleRun(item.gapAfter),
+      markerOffset: _markerAnim,
+      markerStationName: markerStation,
+      markerArrived: arrived,
     );
   }
 }

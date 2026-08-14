@@ -81,6 +81,8 @@
   "sectionPersonal": "PERSONAL",
   "sectionSpot": "SPOT SETTINGS",
   "sectionSpeedometer": "SPEEDOMETER SETTINGS",
+  "sectionMapView": "MAP VIEW",
+  "sectionSearchResults": "SEARCH RESULTS",
   "sectionAlarm": "ALARM SETTINGS",
   "timeSettings": "Time settings",
   "timeSettingsHint": "Show times as AM/PM instead of 24-hour",
@@ -95,6 +97,30 @@
   "speedometerSetting": "Speedometer (Beta)",
   "speedometerSettingHint": "Show live GPS speed while tracking",
   "speedometerRequiresGps": "Appears on the tracking screen once you start sharing your location in GPS mode, which is where the speed reading comes from.",
+  "mapViewSetting": "Route map on train cards",
+  "mapViewSettingHint": "Show a satellite map of the route in search results",
+  "mapViewOffNote": "Off by default to save mobile data — each map on screen downloads satellite tiles. Turn it on any time.",
+  "@mapViewOffNote": {
+    "description": "Explains why the route map is disabled until the user opts in. Shown under the Map view toggle while it is off."
+  },
+  "mapViewOnNote": "Every train card in your search results now loads a satellite map of its route.",
+  "@mapViewOnNote": {
+    "description": "Shown under the Map view toggle while it is on, so the data cost is not a surprise."
+  },
+  "compactResultsSetting": "Compact search results",
+  "compactResultsSettingHint": "Fit more trains on screen by tightening each card",
+  "compactResultsOffNote": "Results use the roomy layout. Trains that have already left are dimmed either way — that is not affected by this switch.",
+  "@compactResultsOffNote": {
+    "description": "Shown under the Compact search results toggle while it is off. States plainly that past-departure dimming is independent of this density preference, so a rider does not turn the switch on expecting to change it."
+  },
+  "compactResultsOnNote": "Cards are tighter and the weekday row uses single letters. Same information, more trains per screen.",
+  "@compactResultsOnNote": {
+    "description": "Shown under the Compact search results toggle while it is on."
+  },
+  "notRunningToday": "Not running today",
+  "@notRunningToday": {
+    "description": "Label on a search result whose running-days schedule excludes today. Deliberately distinct from a train that ran today but has already departed, which is only dimmed and carries no label."
+  },
   "alarmTone": "Alarm tone",
   "alarmToneChanged": "Alarm tone set to {tone}",
   "@alarmToneChanged": {
@@ -249,9 +275,13 @@
     }
   },
   "weekdayLetters": "S,M,T,W,Th,F,Sa",
+  "weekdayLettersCompact": "S,M,T,W,T,F,S",
   "runsUntil": "Runs till {date}",
   "@weekdayLetters": {
     "description": "Comma-separated weekday abbreviations, SUNDAY FIRST. Must contain exactly 7 items."
+  },
+  "@weekdayLettersCompact": {
+    "description": "Comma-separated weekday abbreviations for the compact results layout, SUNDAY FIRST, exactly 7 items. Must be as short as the script allows — one character per day in Latin scripts, where the repeated T/T and S/S are disambiguated by position. Do not simply copy weekdayLetters here; the whole point is that this variant is narrower."
   },
   "@runsUntil": {
     "placeholders": {

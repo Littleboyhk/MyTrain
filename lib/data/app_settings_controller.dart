@@ -75,6 +75,8 @@ class AppSettings {
     this.suggestInsideTrain = true,
     this.spotNotifications = false,
     this.speedometerEnabled = true,
+    this.showRouteMap = false,
+    this.compactResults = true,
     this.alarmTone = AlarmTone.classicBell,
     this.appFont = AppFont.system,
   });
@@ -96,6 +98,32 @@ class AppSettings {
   /// mode.
   final bool speedometerEnabled;
 
+  /// Draw the satellite route map on each train card in the search results.
+  ///
+  /// OFF ON A FRESH INSTALL, deliberately. Every card that renders a map
+  /// downloads Esri World Imagery tiles, so a screen of ten results is ten
+  /// simultaneous tile fetches before the user has read a single departure time
+  /// — the most expensive thing on the screen, on mobile data, for a visual
+  /// that is decorative next to the times and platform. Riders who want it turn
+  /// it on in Settings › Map view; nobody pays for it by surprise.
+  final bool showRouteMap;
+
+  /// Tighten the vertical rhythm of the search-result cards.
+  ///
+  /// ON ON A FRESH INSTALL, deliberately: the tight layout fits noticeably more
+  /// trains in one screen without dropping a single field, so the common case —
+  /// scanning a route for the departure that suits you — takes less scrolling.
+  /// Riders who prefer the roomy rhythm turn it off in Settings › Search
+  /// results, and that choice persists.
+  ///
+  /// SCOPE — THIS FLAG CONTROLS SPACING AND TYPE SIZE ONLY. The muting of trains
+  /// whose departure has already passed is NOT gated on it and applies at both
+  /// densities, because "this train left twenty minutes ago" is a fact about the
+  /// service rather than a layout preference, and a rider who never opens
+  /// Settings is exactly the one who most needs to not be told to run for a
+  /// train that has gone. See `ResultDimState`.
+  final bool compactResults;
+
   final AlarmTone alarmTone;
 
   /// The whole-app typeface. Drives [AppTheme.themeFor] via `main.dart`.
@@ -106,6 +134,8 @@ class AppSettings {
     bool? suggestInsideTrain,
     bool? spotNotifications,
     bool? speedometerEnabled,
+    bool? showRouteMap,
+    bool? compactResults,
     AlarmTone? alarmTone,
     AppFont? appFont,
   }) {
@@ -114,6 +144,8 @@ class AppSettings {
       suggestInsideTrain: suggestInsideTrain ?? this.suggestInsideTrain,
       spotNotifications: spotNotifications ?? this.spotNotifications,
       speedometerEnabled: speedometerEnabled ?? this.speedometerEnabled,
+      showRouteMap: showRouteMap ?? this.showRouteMap,
+      compactResults: compactResults ?? this.compactResults,
       alarmTone: alarmTone ?? this.alarmTone,
       appFont: appFont ?? this.appFont,
     );
@@ -124,6 +156,8 @@ const String _kUse12Hour = 'settings_use_12_hour';
 const String _kSuggestInsideTrain = 'settings_suggest_inside_train';
 const String _kSpotNotifications = 'settings_spot_notifications';
 const String _kSpeedometer = 'settings_speedometer';
+const String _kShowRouteMap = 'settings_show_route_map';
+const String _kCompactResults = 'settings_compact_results';
 const String _kAlarmTone = 'settings_alarm_tone';
 const String _kAppFont = 'settings_app_font';
 
@@ -146,6 +180,10 @@ class AppSettingsController extends Notifier<AppSettings> {
       suggestInsideTrain: prefs?.getBool(_kSuggestInsideTrain) ?? true,
       spotNotifications: prefs?.getBool(_kSpotNotifications) ?? false,
       speedometerEnabled: prefs?.getBool(_kSpeedometer) ?? true,
+      // Absent key = first launch = no maps. See AppSettings.showRouteMap.
+      showRouteMap: prefs?.getBool(_kShowRouteMap) ?? false,
+      // Absent key = first launch = compact. An explicit false is respected.
+      compactResults: prefs?.getBool(_kCompactResults) ?? true,
       alarmTone: AlarmTone.fromName(prefs?.getString(_kAlarmTone)),
       appFont: AppFont.fromName(prefs?.getString(_kAppFont)),
     );
@@ -175,6 +213,16 @@ class AppSettingsController extends Notifier<AppSettings> {
   void setSpeedometerEnabled(bool value) {
     state = state.copyWith(speedometerEnabled: value);
     _prefs?.setBool(_kSpeedometer, value);
+  }
+
+  void setShowRouteMap(bool value) {
+    state = state.copyWith(showRouteMap: value);
+    _prefs?.setBool(_kShowRouteMap, value);
+  }
+
+  void setCompactResults(bool value) {
+    state = state.copyWith(compactResults: value);
+    _prefs?.setBool(_kCompactResults, value);
   }
 
   void setAlarmTone(AlarmTone tone) {

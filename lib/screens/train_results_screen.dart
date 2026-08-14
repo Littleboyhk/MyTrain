@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 
+import '../data/app_settings_controller.dart';
 import '../data/railkit_service.dart';
 import '../data/rapidapi_service.dart';
 import '../data/recent_trains_service.dart';
-import '../data/train_platform_provider.dart';
 import '../data/train_repository.dart';
 import '../l10n/app_localizations.dart';
 import '../models/rail_station.dart';
@@ -14,20 +14,16 @@ import '../models/train_summary.dart';
 import '../theme/app_theme.dart';
 import '../theme/glass_theme.dart';
 import '../theme/motion.dart';
+import '../utils/departure_status.dart';
 import '../utils/haptics.dart';
 import '../widgets/glass_container.dart';
-import '../widgets/glass_surface.dart';
 import '../widgets/icon_action_button.dart';
-import '../widgets/journey_duration_bar.dart';
 import '../widgets/mesh_background.dart';
-import '../widgets/running_days_row.dart';
-import '../widgets/train_number_tag.dart';
 import '../widgets/report_missing_train_sheet.dart';
-import '../widgets/route_mini_visual.dart';
-import '../widgets/static_route_map_visual.dart';
 import '../widgets/seat_availability_sheet.dart';
 import '../widgets/split_journey_card.dart';
 import '../widgets/split_journey_disclaimer.dart';
+import '../widgets/train_result_card.dart';
 import '../data/split_journey_service.dart';
 import '../models/split_journey_combo.dart';
 import 'live_tracking_screen.dart';
@@ -148,12 +144,10 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
   /// Null for an unknown or unparseable time. The sort already treats null as
   /// "leave the order alone", so a train with no schedule does not jump to the
   /// top.
-  static int? _minutes(String? hhmm) {
-    if (hhmm == null) return null;
-    final m = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(hhmm.trim());
-    if (m == null) return null;
-    return int.parse(m.group(1)!) * 60 + int.parse(m.group(2)!);
-  }
+  ///
+  /// Delegates to [clockMinutes] so the sort and the past-departure check can
+  /// never disagree about what a train's departure time is.
+  static int? _minutes(String? hhmm) => clockMinutes(hhmm);
 
   // ---------------------------------------------------------------------------
   // Actions
@@ -403,6 +397,16 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
   // Results list
   // ---------------------------------------------------------------------------
   Widget _results() {
+    // Read once for the whole list rather than per card: ten results would
+    // otherwise mean ten identical provider subscriptions. This sits outside the
+    // FutureBuilder so flipping the setting rebuilds the list without refetching
+    // (see the quota note on this class).
+    final bool compact =
+        ref.watch(appSettingsProvider.select((s) => s.compactResults));
+    // One clock reading for the whole list, so two cards can never disagree
+    // about whether "now" is before or after the same departure time.
+    final now = DateTime.now();
+
     return FutureBuilder<List<TrainSummary>>(
       future: _future,
       builder: (context, snapshot) {
@@ -454,11 +458,13 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
                             toCode: row.toCode,
                             toName: row.toName,
                           )
-                        : _TrainCard(
+                        : TrainResultCard(
                             train: row.train!,
                             onTap: () => _track(row.train!),
                             boardingCode: widget.from.code,
                             highlightDate: _effectiveDate,
+                            compact: compact,
+                            now: now,
                             autoFetchPlatform:
                                 row.cardIndex < _kAutoPlatformLookups,
                           ),
@@ -1048,236 +1054,9 @@ class _FilterPill extends StatelessWidget {
   }
 }
 
-/// 4) Result card.
-class _TrainCard extends StatelessWidget {
-  const _TrainCard({
-    required this.train,
-    required this.onTap,
-    required this.boardingCode,
-    this.highlightDate,
-    this.autoFetchPlatform = false,
-  });
-
-  final TrainSummary train;
-  final VoidCallback onTap;
-
-  /// The FROM station the user picked — the platform shown is the one they
-  /// actually board at, not the train's origin.
-  final String boardingCode;
-
-  /// Which day the running-days row should mark as selected.
-  final DateTime? highlightDate;
-
-  /// Whether to look the platform up immediately (see [_kAutoPlatformLookups]).
-  final bool autoFetchPlatform;
-
-  @override
-  Widget build(BuildContext context) {
-    final g = context.glass;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: GlassTheme.accentViolet
-                    .withValues(alpha: g.isDark ? 0.30 : 0.18),
-                blurRadius: 44,
-                spreadRadius: -6,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: GlassSurface(
-            radius: 20,
-            blur: 20,
-            strong: true,
-            glow: true,
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                StaticRouteMapVisual(
-                  trainNumber: train.number,
-                  fromCode: train.fromCode,
-                  toCode: train.toCode,
-                  height: 130,
-                ),
-                // Train number badge, left-aligned.
-                Row(
-                  children: [
-                    TrainNumberTag(train.number, fontSize: 13),
-                    const Spacer(),
-                    Text(
-                      train.type,
-                      style: AppText.label
-                          .copyWith(color: g.textMuted, fontSize: 11.5),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-
-                // Departure → duration → arrival, one row.
-                JourneyDurationBar(
-                  departure: train.departure,
-                  arrival: train.arrival,
-                  duration: train.duration,
-                  arrivalDayOffset: train.arrivalDayOffset,
-                ),
-                const SizedBox(height: 12),
-
-                // Train name below the times.
-                Text(
-                  train.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: g.textPrimary,
-                    fontSize: 15,
-                    height: 1.25,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // "Runs Daily", or the S M T W T F S row from RailKit's real
-                // running_days mask.
-                RunningDaysRow(train: train, highlightDate: highlightDate),
-                const SizedBox(height: 12),
-
-                Row(
-                  children: [
-                    _PlatformChip(
-                      trainNumber: train.number,
-                      stationCode: boardingCode,
-                      autoFetch: autoFetchPlatform,
-                    ),
-                    const SizedBox(width: 8),
-                    _chipStatic(g, L10n.of(context).liveGps),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  static Widget _chipStatic(
-    GlassTheme g,
-    String label, {
-    Color? accent,
-    Widget? trailing,
-  }) {
-    final on = accent ?? g.textSecondary;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: accent == null
-            ? g.fillStrong
-            : accent.withValues(alpha: g.isDark ? 0.18 : 0.12),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: accent == null
-              ? g.border.withValues(alpha: 0.15)
-              : accent.withValues(alpha: 0.40),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: on,
-              fontSize: 11,
-              fontWeight: accent == null ? FontWeight.w600 : FontWeight.w700,
-            ),
-          ),
-          if (trailing != null) ...[
-            const SizedBox(width: 5),
-            trailing,
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// Shows the REAL boarding platform for this train at the user's FROM station.
-///
-/// Falls back to "Platform TBA" whenever the number genuinely isn't known
-/// (no backend configured, request failed, or the railway publishes none) —
-/// it never guesses a number.
-///
-/// QUOTA: when [autoFetch] is false the lookup is deferred until the user taps
-/// the chip, so a long result list doesn't spend one RailKit request per card.
-class _PlatformChip extends ConsumerStatefulWidget {
-  const _PlatformChip({
-    required this.trainNumber,
-    required this.stationCode,
-    required this.autoFetch,
-  });
-
-  final String trainNumber;
-  final String stationCode;
-  final bool autoFetch;
-
-  @override
-  ConsumerState<_PlatformChip> createState() => _PlatformChipState();
-}
-
-class _PlatformChipState extends ConsumerState<_PlatformChip> {
-  bool _requested = false;
-
-  bool get _active => widget.autoFetch || _requested;
-
-  @override
-  Widget build(BuildContext context) {
-    final g = context.glass;
-    final t = L10n.of(context);
-
-    if (!_active) {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          Haptics.tap();
-          setState(() => _requested = true);
-        },
-        child: _TrainCard._chipStatic(
-          g,
-          t.platformTba,
-          trailing: Icon(Icons.touch_app_rounded, size: 12, color: g.textMuted),
-        ),
-      );
-    }
-
-    final async = ref.watch(stationPlatformProvider(
-      PlatformQuery(
-        trainNumber: widget.trainNumber,
-        stationCode: widget.stationCode,
-      ),
-    ));
-
-    return async.when(
-      loading: () => _TrainCard._chipStatic(g, '${t.platformTba}…'),
-      error: (_, _) => _TrainCard._chipStatic(g, t.platformTba),
-      data: (pf) => pf == null
-          ? _TrainCard._chipStatic(g, t.platformTba)
-          : _TrainCard._chipStatic(
-              g,
-              t.platformNumber(pf),
-              accent: GlassTheme.accentBlue,
-            ),
-    );
-  }
-}
+/// 4) Result card and 5) platform chip — see
+/// `widgets/train_result_card.dart`. Both moved out of this file so the compact
+/// layout can be asserted against the real widget tree.
 
 // ===========================================================================
 // Date filter bottom sheet

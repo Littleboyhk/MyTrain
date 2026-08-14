@@ -98,6 +98,14 @@ class SettingsScreen extends ConsumerWidget {
                 const SizedBox(height: 12),
                 _speedometerCard(context, ref, settings),
                 const SizedBox(height: 28),
+                _sectionLabel(context, L10n.of(context).sectionSearchResults),
+                const SizedBox(height: 12),
+                _searchResultsCard(context, ref, settings),
+                const SizedBox(height: 28),
+                _sectionLabel(context, L10n.of(context).sectionMapView),
+                const SizedBox(height: 12),
+                _mapViewCard(context, ref, settings),
+                const SizedBox(height: 28),
                 _sectionLabel(context, L10n.of(context).sectionAlarm),
                 const SizedBox(height: 12),
                 _alarmCard(context, ref, settings),
@@ -477,6 +485,145 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Map view
+  // ---------------------------------------------------------------------------
+
+  /// Opt-in for the satellite route map on search-result train cards.
+  ///
+  /// The note below the switch is always present and swaps text with the state,
+  /// because the reason this defaults to off — tile downloads on mobile data —
+  /// is not something the user can infer from a switch labelled "Route map".
+  Widget _mapViewCard(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings settings,
+  ) {
+    final g = context.glass;
+    final bool on = settings.showRouteMap;
+
+    return GlassContainer(
+      radius: 22,
+      blurSigma: 20,
+      strong: true,
+      padding: const EdgeInsets.all(6),
+      child: Column(
+        children: [
+          _switchRow(
+            context,
+            icon: on ? Icons.map_rounded : Icons.map_outlined,
+            title: L10n.of(context).mapViewSetting,
+            subtitle: L10n.of(context).mapViewSettingHint,
+            value: on,
+            onChanged: (v) {
+              Haptics.selection();
+              ref.read(appSettingsProvider.notifier).setShowRouteMap(v);
+            },
+          ),
+          _divider(context),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            child: Row(
+              children: [
+                Icon(
+                  on ? Icons.check_circle_outline_rounded : Icons.info_outline_rounded,
+                  size: 15,
+                  color: on ? g.statusGreen : g.textMuted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    on
+                        ? L10n.of(context).mapViewOnNote
+                        : L10n.of(context).mapViewOffNote,
+                    style: AppText.label.copyWith(
+                      color: g.textMuted,
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Search results
+  // ---------------------------------------------------------------------------
+
+  /// Opt-in for the tighter search-result layout.
+  ///
+  /// The note under the switch exists to answer a question the switch label
+  /// raises and cannot answer: riders who notice that some trains in their
+  /// results look faded will reach for the nearest results-related setting to
+  /// turn it off. It is not this one — past-departure muting is unconditional —
+  /// so the note says so at both positions of the switch rather than letting
+  /// someone toggle density back and forth hunting for it.
+  Widget _searchResultsCard(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings settings,
+  ) {
+    final g = context.glass;
+    final bool on = settings.compactResults;
+
+    return GlassContainer(
+      radius: 22,
+      blurSigma: 20,
+      strong: true,
+      padding: const EdgeInsets.all(6),
+      child: Column(
+        children: [
+          _switchRow(
+            context,
+            icon: on
+                ? Icons.density_small_rounded
+                : Icons.density_medium_rounded,
+            title: L10n.of(context).compactResultsSetting,
+            subtitle: L10n.of(context).compactResultsSettingHint,
+            value: on,
+            onChanged: (v) {
+              Haptics.selection();
+              ref.read(appSettingsProvider.notifier).setCompactResults(v);
+            },
+          ),
+          _divider(context),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            child: Row(
+              children: [
+                Icon(
+                  on
+                      ? Icons.check_circle_outline_rounded
+                      : Icons.info_outline_rounded,
+                  size: 15,
+                  color: on ? g.statusGreen : g.textMuted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    on
+                        ? L10n.of(context).compactResultsOnNote
+                        : L10n.of(context).compactResultsOffNote,
+                    style: AppText.label.copyWith(
+                      color: g.textMuted,
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

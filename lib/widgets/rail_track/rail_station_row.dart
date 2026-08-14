@@ -49,6 +49,7 @@ class RailStationRow extends ConsumerStatefulWidget {
     this.markerStationName = '',
     this.markerArrived = false,
     this.hiddenAfterCount = 0,
+    this.hiddenArePassThrough = false,
     this.localsExpanded = false,
     this.onToggleLocals,
   });
@@ -79,6 +80,11 @@ class RailStationRow extends ConsumerStatefulWidget {
   /// "+N" cue and makes this row's tap toggle that run instead of its own card.
   final int hiddenAfterCount;
 
+  /// Whether that run is stations the train passes without stopping, rather than
+  /// brief halts. Only affects the spoken label — see [_localsSpeech] — because
+  /// the visual distinction is already carried by the revealed rows' tint.
+  final bool hiddenArePassThrough;
+
   /// Whether this station's hidden run is currently revealed. Only meaningful
   /// when [hiddenAfterCount] > 0; rotates the chevron and flips the tap intent
   /// from "show" to "hide".
@@ -98,6 +104,52 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
   bool _expanded = false;
 
   static const double _dotBox = 28;
+
+  /// Vertical centre of a pass-through row's dot, measured from the row top.
+  ///
+  /// NOW SHARED WITH THE LAYOUT MODEL — see [RailMetrics.minorPipCenterY] for why
+  /// it had to move: the train marker anchors on this value too, and while it was
+  /// private here the model anchored on [RailMetrics.pipCenterY] instead.
+  static const double _minorPipCenterY = RailMetrics.minorPipCenterY;
+
+  /// Where this row's dot sits, measured from the row top.
+  double get _pipCenterY =>
+      _isGapOrLocal ? _minorPipCenterY : RailMetrics.pipCenterY;
+
+  /// Fill marking a station the train passes without stopping.
+  ///
+  /// DELIBERATELY STRONG, AND THE EDGE IT CREATES IS ACCEPTED. These were briefly
+  /// a ~4% overlay to remove the visible seam where a tinted row meets an untinted
+  /// one. That was reversed on purpose: scanning a long route, the band is what
+  /// lets you see at a glance which stations are skipped, and a 4% wash was too
+  /// faint to do that job. The seam is now a known, accepted tradeoff rather than a
+  /// bug — do not "fix" it back to a low-contrast wash without changing
+  /// `pass-through rows read as clearly distinct from stops` in
+  /// rail_track_seam_test.dart, which now asserts a MINIMUM step.
+  ///
+  /// The dark value is the original. The light value is NOT: the original
+  /// `0xFFDFE6ED` measured only 14 levels away from the light aurora mesh
+  /// (`0xFFECEAFB`), so on light it barely registered while dark measured 72.
+  /// Darkened into the same blue-grey family as `railBar` to bring it to 41, which
+  /// puts both themes clearly above the threshold where a band reads as a band.
+  ///
+  /// STILL OPAQUE, STILL BEHIND THE RAIL. An opaque fill is exactly what used to
+  /// cut the rail in half, so the ordering in [build] is load-bearing: this paints
+  /// as a `Positioned.fill` *underneath* the gutter, never as an ancestor of it.
+  static const Color _passTintDark = Color(0xFF2D3C48);
+  static const Color _passTintLight = Color(0xFFC3CEDB);
+
+  /// How far the row tint overruns the bottom of its row, so consecutive tinted
+  /// rows overlap instead of abutting. See the [build] comment on the tint's
+  /// [Positioned] for why an opaque fill needs this.
+  ///
+  /// THIS IS ONLY CORRECT WHILE THE TINT IS OPAQUE. An overlap of opaque paint is
+  /// invisible; an overlap of a TRANSLUCENT wash applies it twice and doubles its
+  /// alpha, which is a visible band in its own right. Verified: pairing the old ~4%
+  /// overlay with this bleed fails `no hairline between consecutive tints` in both
+  /// themes at every pixel ratio. If the tint ever goes translucent again, set this
+  /// to zero in the same change.
+  static const double _tintSeamBleed = 1.0;
 
   Station get _s => widget.item.station;
   StationLiveStatus? get _live => _s.live;
@@ -146,10 +198,22 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
   String get _localsSpeech {
     if (!_hasLocals) return '';
     final n = widget.hiddenAfterCount;
-    final noun = n == 1 ? 'local station' : 'local stations';
+    final plural = n == 1 ? 'station' : 'stations';
+
+    // TWO WORDINGS, BECAUSE THE TWO RUNS ARE DIFFERENT THINGS. A pass-through run
+    // is stations the train goes past; a RailKit-only run is stations it briefly
+    // stops at. The tint already draws that distinction on screen, and RailGapRow
+    // used to speak it ("passes 3 stations, expand to show them on the track") —
+    // but that row is inert now, so this label is the only channel left. Calling a
+    // run of pass-through points "local stations" would be plainly wrong.
+    if (widget.hiddenArePassThrough) {
+      return widget.localsExpanded
+          ? ', showing $n $plural the train passes, tap to hide'
+          : ', passes $n $plural without stopping, tap to show';
+    }
     return widget.localsExpanded
-        ? ', showing $n $noun, tap to hide'
-        : ', $n $noun hidden, tap to show';
+        ? ', showing $n local $plural, tap to hide'
+        : ', $n local $plural hidden, tap to show';
   }
 
   @override
@@ -159,48 +223,147 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
     // expand animation changes the real height every frame, and an intrinsic
     // measurement cannot see a value mid-flight, which overflowed the row by
     // exactly the height of the detail block on collapse.
-    final colWidth = RailMetrics.timeColWidth(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final rowBg = _isGapOrLocal
-        ? (isDark ? const Color(0xFF2D3C48) : const Color(0xFFDFE6ED))
+        ? (isDark ? _passTintDark : _passTintLight)
         : Colors.transparent;
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 350),
-      curve: Curves.easeOutCubic,
-      color: rowBg,
-      padding: EdgeInsets.symmetric(vertical: _isGapOrLocal ? 1.0 : 0.0),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned(
-            left: colWidth,
-            top: 0,
-            bottom: 0,
-            width: RailMetrics.gutterWidth,
-            child: _gutter(),
+    final body = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        // THE ROW TINT IS A SIBLING BEHIND THE RAIL, NOT AN ANCESTOR OF IT.
+        //
+        // This used to be an AnimatedContainer wrapping the whole row, carrying
+        // `color: rowBg` AND `padding: symmetric(vertical: 1)`, with the gutter
+        // Positioned inside it. Two things went wrong on every pass-through row,
+        // and both apply whenever rowBg is opaque, which it is again:
+        //
+        //   1. The gutter inherited the padding, so the bar slice was inset 1px
+        //      at the top and bottom while rowBg painted across the row's full
+        //      height — a 1px stripe of background straight through the rail at
+        //      both edges of every "Passes" row.
+        //   2. Rows paint in sliver index order, so that same rowBg also painted
+        //      over the previous row's RailTrackPainter.seamBleed, taking out the
+        //      one overlap that hides the fractional-height join.
+        //
+        // Result: a visible break above and below every non-stop station. Keeping
+        // the tint as a Positioned.fill *behind* the gutter fixes both — the bar
+        // now spans y=0..height of the real row box and is painted after (on top
+        // of) the tint, so nothing can interrupt it.
+        //
+        // rowBg is fully opaque again (see [_passTintDark]), so case 2 is live once
+        // more and this ordering is the only thing holding the rail together on a
+        // tinted row. The rail must never be composited underneath anything the row
+        // paints.
+        //
+        // Do not reintroduce padding on this row: any vertical inset here insets
+        // the bar and breaks the rail again, and a HORIZONTAL one puts back the
+        // untinted strips down the outside of the row that
+        // [RailMetrics.trackInsetLeft] documents. Space the content with the
+        // Padding below instead.
+        Positioned(
+          // FULL BLEED, AND IT ONLY WORKS BECAUSE THE ROW IS FULL WIDTH.
+          //
+          // left/right 0 is the row's own box, so the tint is exactly as wide as
+          // the row — which is the screen, now the horizontal inset lives inside
+          // the row rather than in a SliverPadding above it. See
+          // [RailMetrics.trackInsetLeft] for the strips that inset used to leave.
+          left: 0,
+          right: 0,
+          top: 0,
+          // ONE PIXEL OF BLEED, DOWNWARD ONLY — the same trick as
+          // RailTrackPainter.seamBleed, and needed for the same reason.
+          //
+          // Row heights carry the proportional distance spacing, so they are
+          // fractional. Two opaque bands abutting on a fractional boundary each
+          // antialias against the background over the shared device pixel, and two
+          // partial coverages do not composite back to full: the boundary pixel
+          // ends up under-covered and reads as a thin stripe. Measured at 18 levels
+          // on dark and 10 on light, at every internal boundary of a run of
+          // pass-through rows — a line through the middle of the block, which is a
+          // different artifact from the accepted step at a stop/pass boundary.
+          //
+          // Bleeding one whole logical pixel puts the join inside solid paint. Safe
+          // because the overlap is the same opaque colour on both sides, and a
+          // no-op on stop rows, where rowBg is transparent.
+          //
+          // DOWNWARD ONLY, DELIBERATELY. Sliver children paint in index order, so a
+          // downward bleed lands on a row that has not painted yet and cannot cover
+          // anything. An upward bleed would paint over the previous row's already
+          // drawn content.
+          bottom: -_tintSeamBleed,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOutCubic,
+            color: rowBg,
           ),
-          Padding(
-            padding: EdgeInsets.only(
-              top: _isGapOrLocal ? 4.0 : 6.0,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: colWidth,
-                  child: _timeColumn(context, isArrival: true),
-                ),
-                const SizedBox(width: RailMetrics.gutterWidth),
-                Expanded(child: _centre(context)),
-                SizedBox(
-                  width: colWidth,
-                  child: _timeColumn(context, isArrival: false),
-                ),
-              ],
-            ),
+        ),
+        Positioned(
+          left: RailMetrics.gutterLeft(context),
+          top: 0,
+          bottom: 0,
+          width: RailMetrics.gutterWidth,
+          child: _gutter(),
+        ),
+        Padding(
+          // The horizontal inset the host's SliverPadding used to apply. It lives
+          // here so the row box — and therefore the tint above — reaches the
+          // screen edges; see [RailMetrics.trackInsetLeft].
+          //
+          // 5, not 4, on top: absorbs the 1px of outer padding this row used to
+          // have, so the text sits exactly where it did before.
+          padding: EdgeInsets.only(
+            left: RailMetrics.trackInsetLeft,
+            right: RailMetrics.trackInsetRight,
+            top: _isGapOrLocal ? 5.0 : 6.0,
           ),
-        ],
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: RailMetrics.timeColWidth(context),
+                child: _timeColumn(context, isArrival: true),
+              ),
+              const SizedBox(width: RailMetrics.gutterWidth),
+              Expanded(child: _centre(context)),
+              SizedBox(
+                width: RailMetrics.timeColWidth(context),
+                child: _timeColumn(context, isArrival: false),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    // THE WHOLE ROW IS THE TRIGGER, NOT JUST THE CENTRE COLUMN.
+    //
+    // This wrapper used to sit inside [_centre], so only the name/subtitle block
+    // was tappable: the two time columns, the gutter, and — because the content
+    // Row is `crossAxisAlignment: start` — the tall empty stretch below the
+    // content on a proportionally-spaced row all missed. Out here the whole row
+    // box is the target, which matters more than it used to: expanding a collapsed
+    // run is this row's job alone now, because the run's own stretch of track is
+    // inert (see [RailGapRow]).
+    //
+    // Opaque, so the parts of the row that paint nothing still take the tap. The
+    // platform pill inside the subtitle keeps its own GestureDetector and still
+    // wins, because hit testing resolves the deepest recognizer first — `the
+    // platform pill still wins over the row gesture` covers that.
+    //
+    // The semantics node moved out with the gesture, so the announced button and
+    // the real target are the same rectangle. One consequence: the time columns
+    // sit inside this container now rather than beside it, so a screen reader
+    // reads the row's label before them.
+    return Semantics(
+      container: true,
+      button: _tappable,
+      label: '${Fmt.stationTitle(_s.name)}, $_stateWord'
+          '${_delaySpeech()}$_localsSpeech',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _tappable ? _handleTap : null,
+        child: body,
       ),
     );
   }
@@ -216,54 +379,12 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
     final startY = item.isFirst ? RailMetrics.pipCenterY : 0.0;
     final endY = item.isLast ? RailMetrics.pipCenterY : null;
 
-    final anim = widget.markerOffset;
-    if (anim == null) {
-      return _gutterStack(startY: startY, endY: endY, markerY: null);
-    }
-
-    // Scoped to the gutter: a poll retargets this animation and repaints the
-    // bar, and the rest of the row never rebuilds.
-    return AnimatedBuilder(
-      animation: anim,
-      builder: (context, _) {
-        final localY = anim.value - widget.rowTop;
-
-        // OWNERSHIP IS BY THE MARKER'S BOTTOM EDGE, NOT ITS CENTRE.
-        //
-        // The marker is a TrainMarker.ringSize (44px) ring drawn inside ONE
-        // row's gutter, while rows are only 40–52px tall, so it almost always
-        // overflows the row that draws it. Rows are siblings in a SliverList and
-        // paint in index order, and every row paints an opaque track bar across
-        // its full height — so any part of the marker hanging BELOW its own row
-        // is painted over by the next row's bar. That is what sliced the icon in
-        // half.
-        //
-        // Owning by the bottom edge means the marker only ever overflows
-        // UPWARDS, into rows that have already painted, where later paint wins
-        // and the whole marker survives. Exactly one row can contain the bottom
-        // edge, so there is still no double-draw.
-        const half = TrainMarker.ringSize / 2;
-        final localBottom = localY + half;
-        final owns = (localBottom >= 0 && localBottom < item.height)
-            // The terminus has no following row to hand ownership to, and the
-            // origin none preceding, so the end rows keep a marker whose bottom
-            // edge falls outside the track entirely.
-            || (item.isLast && localBottom >= item.height)
-            || (item.isFirst && localBottom < 0);
-
-        return _gutterStack(
-          startY: startY,
-          endY: endY,
-          markerY: owns ? localY : null,
-        );
-      },
-    );
+    return _gutterStack(startY: startY, endY: endY);
   }
 
   Widget _gutterStack({
     required double startY,
     required double? endY,
-    required double? markerY,
   }) {
     return Stack(
       clipBehavior: Clip.none,
@@ -272,28 +393,28 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
         Positioned(
           left: 0,
           right: 0,
-          top: (_isGapOrLocal ? 14.0 : RailMetrics.pipCenterY) - _dotBox / 2,
+          top: _pipCenterY - _dotBox / 2,
           height: _dotBox,
           child: Center(child: RailStationDot(minor: widget.item.minor)),
         ),
-        if (markerY != null)
-          Positioned(
-            left: 0,
-            right: 0,
-            top: markerY - TrainMarker.ringSize / 2,
-            height: TrainMarker.ringSize,
-            child: Center(
-              child: TrainMarker(
-                stationName: widget.markerStationName,
-                arrived: widget.markerArrived,
-              ),
-            ),
-          ),
+        // Decides for itself whether this row owns the marker, and animates
+        // without rebuilding the bar or the dot. The identical slot sits in
+        // RailGapRow and RailDayDividerRow, because ownership is by the marker's
+        // bottom edge and therefore routinely lands on one of them.
+        TrainMarkerSlot(
+          offset: widget.markerOffset,
+          rowTop: widget.rowTop,
+          rowHeight: widget.item.height,
+          stationName: widget.markerStationName,
+          arrived: widget.markerArrived,
+          isTrackStart: widget.item.isFirst,
+          isTrackEnd: widget.item.isLast,
+        ),
         if (_hasActiveAlarm)
           Positioned(
             left: -8,
             right: -8,
-            top: (_isGapOrLocal ? 14.0 : RailMetrics.pipCenterY) - 14,
+            top: _pipCenterY - 14,
             height: 28,
             child: Center(
               child: Container(
@@ -467,7 +588,12 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
     bool isArrival,
   ) {
     // 1. Observed actual — the only case that earns a green/red verdict.
-    if (observed && leg != null && leg.hasActual) {
+    //
+    // hasObservedActual, not hasActual: RailKit puts a `*` on an estimate and
+    // echoes the scheduled time as the "actual" for a station the train has not
+    // reached, including the origin of a train yet to depart, which it reports as
+    // `current`. Those stay silent rather than rendering a green confirmation.
+    if (observed && leg != null && leg.hasObservedActual) {
       final verdict = verdictFor(leg, actualObserved: true);
       final colour = switch (verdict) {
         TimingVerdict.delayed => AppColors.delayed,
@@ -611,19 +737,12 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
       ],
     );
 
-    return Semantics(
-      container: true,
-      button: _tappable,
-      label: '${Fmt.stationTitle(_s.name)}, $_stateWord'
-          '${_delaySpeech()}$_localsSpeech',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _tappable ? _handleTap : null,
-        child: Padding(
-          padding: const EdgeInsets.only(left: 4, right: 4, bottom: 2),
-          child: content,
-        ),
-      ),
+    // Layout only. The tap target and the semantics node live on the row — see
+    // [build] — so that the time columns and the empty stretch below this content
+    // belong to the same target.
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, right: 4, bottom: 2),
+      child: content,
     );
   }
 
@@ -638,14 +757,20 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
   String _delaySpeech() {
     final live = _live;
     if (live == null || !live.canShowActual) return '';
+    var judged = false;
     for (final leg in [live.arrival, live.departure]) {
       final v = verdictFor(leg, actualObserved: true);
+      if (v != TimingVerdict.unknown) judged = true;
       if (v == TimingVerdict.delayed) {
         final mins = leg.delayMinutes ?? leg.delayMinutesFromLabel;
         return mins == null ? ', delayed' : ', $mins minutes late';
       }
     }
-    return ', on time';
+    // SILENCE WHEN NOTHING WAS JUDGED. This used to fall through to "on time" for
+    // any station the train had reached, which now includes ones whose only actual
+    // is a starred RailKit estimate — announcing a punctuality that was never
+    // observed. The colour stays neutral in that case, so the speech must too.
+    return judged ? ', on time' : '';
   }
 
   /// Distance, platform, and the pass/halt qualifier.

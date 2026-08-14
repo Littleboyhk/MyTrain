@@ -47,22 +47,68 @@ class JourneyHeroCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Text(
-                  'EN ROUTE',
-                  style: AppText.overline.copyWith(color: g.textSecondary),
-                ),
-                if (sourceLabel != null) ...[
+            // THE STATUS CHIP IS THE ONE THING THAT MUST NOT BE SQUEEZED. Three
+            // items share this row and the widths are all variable: the source
+            // label runs from "Real-Time API" to "Timetable Schedule", the delay
+            // label grows with the number of minutes, and both grow again with the
+            // user's text-scale setting. It used to be
+            // `[EN ROUTE, pill, Spacer, chip]` with nothing flexible, which
+            // overflows on a narrow phone at a large text scale.
+            //
+            // Giving the SOURCE pill the flexible slot makes it the thing that
+            // ellipsizes — it is provenance, and the delay is the headline.
+            LayoutBuilder(
+              builder: (context, c) {
+                return Row(
+                children: [
+                  // FLEXIBLE, BECAUSE IT IS THE LEAST IMPORTANT THING HERE. This
+                  // was a fixed Text, and at a 2x text scale on a 320dp phone
+                  // "EN ROUTE" alone claims most of the row — which is how the
+                  // header still overflowed with the chip already capped. It is a
+                  // section label; the running status is the content.
+                  Flexible(
+                    child: Text(
+                      'EN ROUTE',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.overline.copyWith(color: g.textSecondary),
+                    ),
+                  ),
+                  if (sourceLabel != null) ...[
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: _sourcePill(context, sourceLabel!),
+                      ),
+                    ),
+                  ] else
+                    const Spacer(),
                   const SizedBox(width: 8),
-                  _sourcePill(context, sourceLabel!),
+                  // HARD CEILING ON THE CHIP, AS A FRACTION OF THE ROW.
+                  //
+                  // A Row gives its non-flexible children unbounded width, so
+                  // without this the chip takes whatever its label wants and the
+                  // Expanded pill absorbs the deficit — until there is none left
+                  // and the row overflows. The label is not bounded by the design:
+                  // it grows with the minute count ("Delayed 1234 min") and again
+                  // with the user's text-scale setting.
+                  //
+                  // 55% leaves the provenance pill and "EN ROUTE" the rest. On a
+                  // real device the chip's natural width is well under the cap at
+                  // 1x, so this changes nothing visible; it only decides what
+                  // happens in the cases that used to overflow, where the label
+                  // now ellipsizes and the colour still carries the status.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: c.maxWidth * 0.55),
+                    child: DelayChip(
+                      status: state.position.status,
+                      delayMinutes: state.position.delayMinutes,
+                    ),
+                  ),
                 ],
-                const Spacer(),
-                DelayChip(
-                  status: state.position.status,
-                  delayMinutes: state.position.delayMinutes,
-                ),
-              ],
+              );
+              },
             ),
             const SizedBox(height: 16),
             Row(
@@ -222,9 +268,16 @@ class JourneyHeroCard extends StatelessWidget {
           Icon(crowd ? Icons.verified_rounded : Icons.schedule_rounded,
               size: 12, color: color),
           const SizedBox(width: 4),
-          Text(label,
-              style: TextStyle(
-                  color: color, fontSize: 10.5, fontWeight: FontWeight.w700)),
+          // Ellipsizes rather than overflowing: this pill now sits in the row's
+          // flexible slot, so it is the element that gives way when the header
+          // runs out of width. See the Row in [build].
+          Flexible(
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: color, fontSize: 10.5, fontWeight: FontWeight.w700)),
+          ),
         ],
       ),
     );

@@ -67,34 +67,60 @@ void main() {
       final r = c.rects.single.rect;
       expect(r.width, RailMetrics.barWidth);
       expect(r.center.dx, RailMetrics.gutterWidth / 2);
-      expect(r.top, 0);
-      // Extends one pixel past the row so the join with the next slice lands
-      // inside solid paint — see RailTrackPainter.seamBleed.
+      // Extends one pixel past the row at BOTH ends so each join with a
+      // neighbouring slice lands inside solid paint — see
+      // RailTrackPainter.seamBleed.
+      expect(r.top, -RailTrackPainter.seamBleed);
       expect(r.bottom, 110 + RailTrackPainter.seamBleed);
     });
 
-    test('consecutive slices OVERLAP, so no seam can appear', () {
-      // CONTRACT CHANGED DELIBERATELY. This test used to assert the slices abut
-      // exactly (a.bottom == 90, b.top == 0), which they did in logical space —
-      // and the seam still showed on device.
+    test('consecutive slices OVERLAP AT BOTH ENDS, so no seam can appear', () {
+      // CONTRACT CHANGED DELIBERATELY, TWICE.
       //
-      // Row heights are the proportional distance spacing, so they are fractional
-      // (40.7px, not 41). Two slices meeting at a fractional y each antialias
-      // against the background over the shared device pixel, and two partial
-      // coverages do not composite back to full: a 0.1/0.9 split leaves that
-      // pixel ~91% painted, i.e. a faint dark hairline, repeated at every row
-      // boundary down the route. Logical abutment was necessary but not
-      // sufficient.
+      // First change: this used to assert the slices abut exactly (a.bottom ==
+      // 90, b.top == 0), which they did in logical space — and the seam still
+      // showed on device. Row heights are the proportional distance spacing, so
+      // they are fractional (40.7px, not 41). Two slices meeting at a fractional
+      // y each antialias against the background over the shared device pixel, and
+      // two partial coverages do not composite back to full: a 0.1/0.9 split
+      // leaves that pixel ~91% painted, i.e. a faint dark hairline, repeated at
+      // every row boundary down the route. Logical abutment was necessary but not
+      // sufficient, so a 1px bleed was added to the BOTTOM of each slice.
+      //
+      // Second change (this one): the bleed is now at BOTH ends. Bottom-only
+      // relied on nothing painting over that overlap band afterwards, and
+      // pass-through station rows did exactly that — they carry an opaque row
+      // tint across their full height, and rows paint in sliver index order, so a
+      // "Passes" row erased its predecessor's downward bleed and the rail broke
+      // above every non-stop station. A slice that also bleeds upward covers its
+      // own top join and cannot be cut off by a neighbour's background.
       //
       // These unit tests record logical rects and so cannot observe the
       // rasterisation; that is exactly why the old contract looked satisfied.
       final a = paintSlice(height: 90).rects.single.rect;
       final b = paintSlice(height: 70).rects.single.rect;
 
-      expect(b.top, 0, reason: 'no inset at the top of a slice');
       expect(a.bottom, greaterThan(90),
           reason: 'the slice must reach past its row edge, not stop on it');
       expect(a.bottom, 90 + RailTrackPainter.seamBleed);
+
+      expect(b.top, lessThan(0),
+          reason: 'the slice must reach back past its row top, not stop on it');
+      expect(b.top, -RailTrackPainter.seamBleed);
+
+      // The pair overlaps: b starts before a ends, in a's coordinate space.
+      expect(a.bottom - 90, greaterThan(b.top),
+          reason: 'the two bleeds must not leave a gap between them');
+    });
+
+    test('an explicit startY is exact — the origin does not bleed upward', () {
+      // Mirror of the terminus case below. The overlap exists to hide a join with
+      // a PRECEDING slice; the origin has none, so bleeding there would draw
+      // track above the first station dot.
+      final first =
+          paintSlice(startY: RailMetrics.pipCenterY).rects.single.rect;
+      expect(first.top, RailMetrics.pipCenterY,
+          reason: 'no seamBleed may be subtracted when startY is given');
     });
 
     test('the origin and terminus stop the bar at the dot', () {
