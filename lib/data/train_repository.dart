@@ -20,13 +20,44 @@ class TrainRepository {
   const TrainRepository();
 
   /// Real Indian Railways train catalog powering route and number searches.
+  ///
+  /// EVERY `name` HERE IS RAILKIT'S, VERBATIM. Captured from the deployed
+  /// `train-info` Edge Function on 2026-08-15, one call per number, responses kept
+  /// in `.livecheck/train_info_<number>.json`.
+  ///
+  /// They used to be hand-written descriptions — `Kayankulam–Bangalore Express`,
+  /// `Kochuveli–Bangalore Express` and so on — which no provider returns and which
+  /// therefore made this catalog a third naming style: the route search showed
+  /// RailKit's `CAPE SBC EXPRESS`, the tracking header showed RailRadar's
+  /// `KSR Bengaluru Express`, and a by-number search showed neither, because
+  /// [resolveNumber] is consulted before the network. Eight of them still said
+  /// "Bangalore" a decade after the station became KSR Bengaluru.
+  ///
+  /// TWO CONSEQUENCES WORTH KNOWING BEFORE "TIDYING" THESE.
+  ///
+  ///  * Some are truncated mid-word — `RAJDHANI EXPRES`, `SHATABDI EXPRES`,
+  ///    `BRINDAVAN SF EX`. That is RailKit's own 16-character field, not a typo
+  ///    here, and it is what every other screen in the app already displays for
+  ///    those trains. Expanding them would re-introduce the divergence.
+  ///  * Some carry less information than the old strings: 12002 is just
+  ///    `SHATABDI EXPRES`, not "Bhopal Shatabdi". Consistency with what the
+  ///    provider says was chosen over a nicer label, because the label is what a
+  ///    passenger matches against a platform board.
+  ///
+  /// `searchByNumberOrName` matches these strings, so name search now works on the
+  /// provider's vocabulary: "Karnataka" and "Brindavan" still hit, "Bhopal" and
+  /// "Howrah" no longer do. City-name searches keep working through `fromName` /
+  /// `toName`, which are unchanged.
+  ///
+  /// The route/time fields are NOT verified to the same standard — see the
+  /// discrepancies noted for 12259 and 16316 in FOLLOWUPS.md.
   static const List<TrainSummary> catalog = [
     // -------------------------------------------------------------------------
     // Route: Kayankulam (KYJ) <-> KSR Bengaluru (SBC / BNC)
     // -------------------------------------------------------------------------
     TrainSummary(
       number: '16525',
-      name: 'Kayankulam–Bangalore Express',
+      name: 'CAPE SBC EXPRESS',
       fromCode: 'KYJ',
       fromName: 'Kayankulam Jn',
       toCode: 'SBC',
@@ -40,7 +71,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '16526',
-      name: 'Bangalore–Kayankulam Express',
+      name: 'KANYAKUMARI EXP',
       fromCode: 'SBC',
       fromName: 'KSR Bengaluru',
       toCode: 'KYJ',
@@ -52,23 +83,37 @@ class TrainRepository {
       type: 'Express',
       arrivalDayOffset: 1,
     ),
+    // TERMINATES AT MYSURU, DESPITE SITTING IN THIS SECTION. It runs through
+    // KSR Bengaluru rather than to it, so the destination said SBC and the arrival
+    // was SBC's — a train advertised as ending somewhere it only passes through.
+    // Verified against `train-info` on 2026-08-15: the run is TVCN 16:45 -> MYS
+    // 11:45 next day, and this row's KYJ->MYS leg is KYJ dep 18:24 (arr 18:22) ->
+    // MYS arr 11:45, 17h 21m.
+    //
+    // ORIGIN LEFT AS KYJ ON PURPOSE. `from`/`to` mean "the leg the user searched"
+    // on the search path and "the train's own endpoints" on the resolve path, and
+    // that ambiguity is deliberately unresolved — see FOLLOWUPS.md. Consequence
+    // worth knowing: with `toCode` no longer SBC, the catalog fallback in
+    // `_fetchBetween` stops offering this train for a KYJ->SBC search. RailKit's
+    // own search still returns it, because it does carry that leg.
     TrainSummary(
       number: '16316',
-      name: 'Kochuveli–Bangalore Express',
+      name: 'TVCN MYS EXP',
       fromCode: 'KYJ',
       fromName: 'Kayankulam Jn',
-      toCode: 'SBC',
-      toName: 'KSR Bengaluru',
-      departure: '18:35',
-      arrival: '08:35',
-      duration: '14h 00m',
+      toCode: 'MYS',
+      toName: 'Mysore Jn',
+      departure: '18:24',
+      arrival: '11:45',
+      duration: '17h 21m',
       daysLabel: 'Daily',
       type: 'Express',
       arrivalDayOffset: 1,
+      runningDaysMask: '1111111',
     ),
     TrainSummary(
       number: '12678',
-      name: 'Ernakulam–Bangalore Intercity Express',
+      name: 'SBC INTERCITY',
       fromCode: 'KYJ',
       fromName: 'Kayankulam Jn',
       toCode: 'SBC',
@@ -81,7 +126,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12677',
-      name: 'Bangalore–Ernakulam Intercity Express',
+      name: 'ERNAKULAM EXP',
       fromCode: 'SBC',
       fromName: 'KSR Bengaluru',
       toCode: 'KYJ',
@@ -98,7 +143,7 @@ class TrainRepository {
     // -------------------------------------------------------------------------
     TrainSummary(
       number: '12951',
-      name: 'Mumbai Rajdhani Express',
+      name: 'NDLS TEJAS RAJ',
       fromCode: 'BCT',
       fromName: 'Mumbai Central',
       toCode: 'NDLS',
@@ -112,7 +157,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12952',
-      name: 'New Delhi–Mumbai Rajdhani Express',
+      name: 'MMCT TEJAS RAJ',
       fromCode: 'NDLS',
       fromName: 'New Delhi',
       toCode: 'BCT',
@@ -126,7 +171,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12953',
-      name: 'August Kranti Rajdhani Express',
+      name: 'AK TEJAS RAJ EX',
       fromCode: 'BCT',
       fromName: 'Mumbai Central',
       toCode: 'NZM',
@@ -140,7 +185,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12137',
-      name: 'Punjab Mail',
+      name: 'PUNJAB MAIL',
       fromCode: 'CSTM',
       fromName: 'Mumbai CSMT',
       toCode: 'NDLS',
@@ -154,7 +199,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12925',
-      name: 'Paschim Express',
+      name: 'PASCHIM EXPRESS',
       fromCode: 'BCT',
       fromName: 'Mumbai Central',
       toCode: 'NDLS',
@@ -172,7 +217,7 @@ class TrainRepository {
     // -------------------------------------------------------------------------
     TrainSummary(
       number: '12027',
-      name: 'Chennai–Bangalore Shatabdi Express',
+      name: 'MAS SBC SHATABDI',
       fromCode: 'MAS',
       fromName: 'Chennai Central',
       toCode: 'SBC',
@@ -185,7 +230,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12028',
-      name: 'Bangalore–Chennai Shatabdi Express',
+      name: 'SHATABDI EXP',
       fromCode: 'SBC',
       fromName: 'KSR Bengaluru',
       toCode: 'MAS',
@@ -198,7 +243,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12639',
-      name: 'Brindavan Express',
+      name: 'BRINDAVAN SF EXP',
       fromCode: 'MAS',
       fromName: 'Chennai Central',
       toCode: 'SBC',
@@ -211,7 +256,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12640',
-      name: 'Brindavan Express',
+      name: 'BRINDAVAN SF EX',
       fromCode: 'SBC',
       fromName: 'KSR Bengaluru',
       toCode: 'MAS',
@@ -224,7 +269,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12607',
-      name: 'Lalbagh SF Express',
+      name: 'LALBAGH SF EXP',
       fromCode: 'MAS',
       fromName: 'Chennai Central',
       toCode: 'SBC',
@@ -237,7 +282,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12657',
-      name: 'Chennai–Bangalore Superfast Mail',
+      name: 'MAS SBC SF MAIL',
       fromCode: 'MAS',
       fromName: 'Chennai Central',
       toCode: 'SBC',
@@ -254,7 +299,7 @@ class TrainRepository {
     // -------------------------------------------------------------------------
     TrainSummary(
       number: '12301',
-      name: 'Howrah Rajdhani Express',
+      name: 'RAJDHANI EXPRES',
       fromCode: 'HWH',
       fromName: 'Howrah Jn',
       toCode: 'NDLS',
@@ -266,23 +311,29 @@ class TrainRepository {
       type: 'Rajdhani',
       arrivalDayOffset: 1,
     ),
+    // 12259 IS THE BIKANER DURONTO, NOT A NEW DELHI ONE. Every field below except
+    // the origin used to describe a Sealdah->New Delhi run that this number does
+    // not make; the name correction pass is what exposed it. Verified against
+    // `train-info` on 2026-08-15: SDAH 17:00 -> BKN 18:35 next day, 25:35 hrs,
+    // running_days "1011001" (Mon, Wed, Thu, Sun).
     TrainSummary(
       number: '12259',
-      name: 'Sealdah Duronto Express',
+      name: 'BKN DURONTO EXP',
       fromCode: 'SDAH',
       fromName: 'Sealdah',
-      toCode: 'NDLS',
-      toName: 'New Delhi',
-      departure: '12:40',
-      arrival: '08:00',
-      duration: '19h 20m',
-      daysLabel: 'Daily',
+      toCode: 'BKN',
+      toName: 'Bikaner Jn',
+      departure: '17:00',
+      arrival: '18:35',
+      duration: '25h 35m',
+      daysLabel: 'Mon, Wed, Thu, Sun',
       type: 'Duronto',
       arrivalDayOffset: 1,
+      runningDaysMask: '1011001',
     ),
     TrainSummary(
       number: '12002',
-      name: 'Bhopal Shatabdi Express',
+      name: 'SHATABDI EXPRES',
       fromCode: 'NDLS',
       fromName: 'New Delhi',
       toCode: 'BPL',
@@ -295,7 +346,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12615',
-      name: 'Grand Trunk Express',
+      name: 'GRAND TRUNK EXP',
       fromCode: 'NDLS',
       fromName: 'New Delhi',
       toCode: 'MAS',
@@ -309,7 +360,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12621',
-      name: 'Tamil Nadu Express',
+      name: 'TAMILNADU SF EXP',
       fromCode: 'MAS',
       fromName: 'Chennai Central',
       toCode: 'NDLS',
@@ -323,7 +374,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12627',
-      name: 'Karnataka Express',
+      name: 'KARNATAKA EXP',
       fromCode: 'SBC',
       fromName: 'KSR Bengaluru',
       toCode: 'NDLS',
@@ -337,7 +388,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12723',
-      name: 'Telangana Express',
+      name: 'TELANGANA SF EXP',
       fromCode: 'HYB',
       fromName: 'Hyderabad Deccan',
       toCode: 'NDLS',
@@ -351,7 +402,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12841',
-      name: 'Coromandel Express',
+      name: 'COROMANDAL EXP',
       fromCode: 'SHM',
       fromName: 'Shalimar',
       toCode: 'MAS',
@@ -365,7 +416,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '12009',
-      name: 'Ahmedabad Shatabdi Express',
+      name: 'ADI SHATABDI EXP',
       fromCode: 'BCT',
       fromName: 'Mumbai Central',
       toCode: 'ADI',
@@ -378,7 +429,7 @@ class TrainRepository {
     ),
     TrainSummary(
       number: '20901',
-      name: 'Mumbai–Gandhinagar Vande Bharat',
+      name: 'VANDE BHARAT EXP',
       fromCode: 'BCT',
       fromName: 'Mumbai Central',
       toCode: 'ADI',
@@ -388,6 +439,42 @@ class TrainRepository {
       duration: '5h 25m',
       daysLabel: 'Daily except Sun',
       type: 'Vande Bharat',
+    ),
+    // -------------------------------------------------------------------------
+    // Yesvantpur (YPR) -> Thiruvananthapuram North (TVCN)
+    // -------------------------------------------------------------------------
+    //
+    // VERBATIM FROM RAILKIT, unlike the entries above. Captured from the
+    // deployed `train-info` Edge Function on 2026-08-15 for 12257, HTTP 200:
+    //
+    //   train_name "YPR TVCN GR EXP"   from_stn_name "Yasvantpur Jn" (YPR)
+    //   from_time "20:45"              to_stn_name "Thiruvananthapuram North"
+    //   to_time "13:20"                travel_time "16:35 hrs"
+    //   running_days "0101001"         (Monday-first: Tue, Thu, Sun)
+    //
+    // WHY IT IS HERE. `PnrService._demoTrain('12257')` has always asked the
+    // catalog for this train and the catalog has never had it, so the advertised
+    // Garib Rath demo PNR asserted in debug and threw on a null-check in release
+    // — see the note on [PnrService._demoTrain].
+    //
+    // `type` is 'Express', not 'Garib Rath', on purpose: that is what
+    // `TrainTypeHelper.inferType` returns for this name (the string is "GR EXP",
+    // not "Garib Rath"), so the catalog and the live RailKit path agree and the
+    // home screen's category chips tier it identically either way.
+    TrainSummary(
+      number: '12257',
+      name: 'YPR TVCN GR EXP',
+      fromCode: 'YPR',
+      fromName: 'Yasvantpur Jn',
+      toCode: 'TVCN',
+      toName: 'Thiruvananthapuram North',
+      departure: '20:45',
+      arrival: '13:20',
+      duration: '16h 35m',
+      daysLabel: 'Tue, Thu, Sun',
+      type: 'Express',
+      arrivalDayOffset: 1,
+      runningDaysMask: '0101001',
     ),
   ];
 

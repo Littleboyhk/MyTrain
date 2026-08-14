@@ -26,13 +26,50 @@ class PnrService {
     (pnr: sampleMixed, label: 'Mixed'),
   ];
 
-  /// Catalog train for a demo PNR. These numbers are known-present in the
-  /// verified catalog, so a miss is a programming error — we assert rather than
-  /// substituting some other train's details.
-  TrainSummary _demoTrain(String number) {
+  /// Catalog train for a demo PNR.
+  ///
+  /// NEVER THROWS, AND THAT IS THE POINT. This was `assert(t != null); return t!;`
+  /// on the reasoning that a demo referencing an unknown train is a programming
+  /// error. It was one — `_garibRath` asked for 12257, which the catalog never
+  /// contained — but the consequence was not a caught mistake: an assertion
+  /// failure in debug, a null-check exception in release. Reachable from the app's
+  /// own advertised Garib Rath demo PNR, on the branch that runs when RailKit and
+  /// RapidAPI both decline to resolve it, which is what happens for a PNR that was
+  /// never booked.
+  ///
+  /// 12257 is now in the catalog with RailKit's own details, so the intended path
+  /// works.
+  ///
+  /// THE GUARD MOVED RATHER THAN DISAPPEARED. That `assert` was meant to catch
+  /// exactly this in development and never did, because an assertion only fires
+  /// when its line runs and nothing ran this branch until someone typed the demo
+  /// PNR. It now lives in `test/pnr_demo_train_test.dart`, which checks every
+  /// advertised demo's number against the catalog on every suite run whether or
+  /// not the sheet is opened. A test that always runs beats an assertion that
+  /// fires in front of whoever finds it first.
+  ///
+  /// WHAT THE FALLBACK CLAIMS. The number, and nothing else — phrased the way
+  /// every mapper here phrases an unknown name (`Train 12257`). No route, no
+  /// times, no running days: [TrainSummary] treats those as nullable-when-unknown
+  /// and the UI renders dashes. Substituting some other train's details is the
+  /// mistake [TrainRepository.resolveNumber] documents at length, and a demo is no
+  /// reason to repeat it.
+  @visibleForTesting
+  TrainSummary demoTrain(String number) {
     final t = trainRepository.resolveNumber(number);
-    assert(t != null, 'demo PNR references unknown train $number');
-    return t!;
+    if (t != null) return t;
+
+    debugPrint('[PnrService] demo PNR references unknown train $number — '
+        'rendering it by number alone');
+    return TrainSummary(
+      number: number,
+      name: 'Train $number',
+      fromCode: '—',
+      fromName: '—',
+      toCode: '—',
+      toName: '—',
+      type: 'Express',
+    );
   }
 
   /// Look up a 10-digit PNR.
@@ -103,7 +140,7 @@ class PnrService {
   PnrResult _garibRath(String pnr) {
     return PnrResult(
       pnr: pnr,
-      train: _demoTrain('12257'),
+      train: demoTrain('12257'),
       journeyDate: _daysFromNow(18),
       travelClass: '3A',
       chartStatus: ChartStatus.notPrepared,
@@ -122,7 +159,7 @@ class PnrService {
   PnrResult _confirmed(String pnr) {
     return PnrResult(
       pnr: pnr,
-      train: _demoTrain('12951'),
+      train: demoTrain('12951'),
       journeyDate: _daysFromNow(1),
       travelClass: '3A',
 
@@ -151,7 +188,7 @@ class PnrService {
   PnrResult _waitlisted(String pnr) {
     return PnrResult(
       pnr: pnr,
-      train: _demoTrain('12621'),
+      train: demoTrain('12621'),
       journeyDate: _daysFromNow(6),
       travelClass: 'SL',
 
@@ -175,7 +212,7 @@ class PnrService {
   PnrResult _mixed(String pnr) {
     return PnrResult(
       pnr: pnr,
-      train: _demoTrain('12259'),
+      train: demoTrain('12259'),
       journeyDate: _daysFromNow(2),
       travelClass: '2A',
 

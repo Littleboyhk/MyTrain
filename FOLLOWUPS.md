@@ -11,6 +11,51 @@ Established patterns to follow when fixing the logging items:
 
 ---
 
+## 0. HIGH PRIORITY — the home screen invents live facts on every recents card
+
+**Where:** `lib/screens/home_screen.dart` — `_isOnTime` (line ~52), `_tags`
+(line ~64), both consumed by `_TrainCard` (line ~1976), which is what the home
+screen's RECENT list renders.
+
+```dart
+bool _isOnTime(TrainSummary t) => true;
+
+List<String> _tags(TrainSummary t, L10n l) {
+  final h = t.number.hashCode.abs();
+  return [
+    h % 2 == 0 ? l.acThreeTier : l.acTwoTier,   // coach class from a hash
+    if (h % 3 != 0) l.pantry,                    // pantry from a hash
+    l.liveGps,                                   // shown unconditionally
+  ];
+}
+```
+
+**Why it is worse than the staleness bugs fixed alongside it:** the name and
+timetable problems were *stale* — true once, replayed too long. These are
+**fabricated**: the coach class and the pantry are `hashCode % 2` and `% 3` of the
+train number, "Live GPS" is asserted whether or not anything is sharing a
+position, and `_isOnTime` reports on-time for every train on every day. A rider
+reading "AC 3-Tier · Pantry · Live GPS" on a card has been told three things about
+a train, none of which was looked up.
+
+It also contradicts the standard this codebase holds everywhere else, in its own
+words: `TrainRepository.resolveNumber` ("It used to fabricate a 'Mumbai Central →
+New Delhi' express … which showed users a route that wasn't the train they asked
+for"), `CoachBerthLayout.tryBuild` ("never a substituted or partial layout"), and
+the accuracy banner on the coach screen.
+
+**Suggested fix:** delete `_isOnTime` and drop the chips that have no source.
+Real sources exist for two of them if they are wanted: coach class and pantry are
+both derivable from the rake composition the app already fetches (`PC` in the
+sequence is a pantry car — see `CoachPosition.parse`), and Live GPS is knowable
+from the crowd-position layer. On-time status needs the live poll, which the home
+screen deliberately does not make.
+
+**Why deferred:** it is user-visible chip removal on the app's first screen, and
+worth doing as one considered change rather than a silent edit.
+
+---
+
 ## 1. Empty-string `trainName` default in live status
 
 **Where:** `lib/data/rapidapi_service.dart` — `RapidApiService.getLiveTrainStatus`
@@ -77,6 +122,35 @@ redactor, and drop the raw stack trace (or log only `e.runtimeType`).
 carry no passenger data, but worth the same treatment if the redactor is made
 shared: `search mapping failed`, `trainInfo mapping failed`, `platform lookup
 failed`, `track mapping failed`.
+
+---
+
+## 4. Catalog route/time fields are not verified to the same standard as names
+
+**Where:** `lib/data/train_repository.dart` — `TrainRepository.catalog`.
+
+Every `name` in the catalog is now RailKit's own string, captured per train from
+`train-info` on 2026-08-15 (responses in `.livecheck/train_info_<number>.json`).
+The `fromCode`/`toCode`/times were not re-verified, and capturing the names
+exposed entries where the two now disagree with each other:
+
+| Number | Catalog route | RailKit says | Note |
+| --- | --- | --- | --- |
+| 12259 | `SDAH` → `NDLS` | `SDAH` → `BKN` | Name is now `BKN DURONTO EXP`, which contradicts `toName: 'New Delhi'` in the same entry. 12259 is the Sealdah–Bikaner Duronto. |
+| 16316 | `KYJ` → `SBC` | `TVCN` → `MYS` | Name is now `TVCN MYS EXP` against `toName: 'KSR Bengaluru'`. The train terminates at Mysuru. |
+| 12028 | `SBC` → `MAS` | `KJM` → `MAS` | Originates Krishnarajapuram, not KSR Bengaluru. |
+| 12951 / 12952 | `BCT` | `MMCT` | Station code changed; both refer to Mumbai Central. |
+
+**Why it matters:** `resolveNumber` is consulted before the network, so these
+fields are what a by-number search shows, and 12259/16316 now read as a train
+running to one place with a name saying another. The names are right; the routes
+around them are the remaining half.
+
+**Why deferred:** the correction is not a string swap. `from`/`to` in a
+`TrainSummary` describe the *leg the user searched* on the search path and the
+train's *own endpoints* on the resolve path, so changing them means deciding
+which the catalog is claiming to hold — the same question the "demote the catalog"
+discussion is about. Worth settling together.
 
 ---
 
