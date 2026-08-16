@@ -123,3 +123,25 @@ select cron.schedule(
   '40 4 * * 0',
   $$ delete from public.cell_tower_logs where created_at < now() - interval '90 days'; $$
 );
+
+-- ---------------------------------------------------------------------------
+-- Train name cache retention: drop expired names, weekly.
+--
+-- `train_names` holds learned full train names on a bounded 90-day TTL, refreshed
+-- on every write (see migration 0009). This removes the rows that were NOT
+-- refreshed — trains nobody has opened in three months — so the table does not
+-- accumulate dead weight.
+--
+-- Runs in-database like the chat purge, so it needs no service key and cannot fail
+-- on a network hiccup.
+--
+-- WEEKLY, NOT HOURLY, and the read path does not depend on it. The `train-names`
+-- function already filters `expires_at > now()`, so an expired row is treated as
+-- unknown whether or not this job has run — a late sweep costs table size, never
+-- correctness. Frequent scans would buy nothing.
+-- ---------------------------------------------------------------------------
+select cron.schedule(
+  'cleanup-expired-train-names',
+  '50 4 * * 0',
+  $$ select public.train_names_cleanup(); $$
+);

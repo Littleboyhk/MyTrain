@@ -8,6 +8,120 @@
   "navPnr": "PNR",
   "navBook": "Book",
   "navProfile": "Profile",
+  "navGames": "Games",
+  "@navGames": {
+    "description": "Fourth dock tab. Keep SHORT — four dock labels share the pill width, and this one has the least room at a 360dp screen width."
+  },
+  "gamesTitle": "Offline Games",
+  "gamesSubtitle": "No signal needed — play anywhere on your journey",
+  "gamesSectionPlay": "PLAY",
+  "gamesSectionRecords": "YOUR RECORDS",
+  "game2048Name": "2048",
+  "game2048Tagline": "Swipe to merge tiles",
+  "ticTacToeName": "Tic-Tac-Toe",
+  "ticTacToeTagline": "Beat the unbeatable AI",
+  "ludoName": "Ludo",
+  "ludoTagline": "Race four pieces home",
+  "ludoStart": "Start Game",
+  "ludoSetupTitle": "Ludo",
+  "ludoSetupBody": "You play red and roll first. Get all four pieces home before the bot does.",
+  "ludoOpponents": "OPPONENTS",
+  "ludoOneBot": "1 bot",
+  "ludoDifficulty": "DIFFICULTY",
+  "ludoCasual": "Casual",
+  "ludoSharp": "Sharp",
+  "ludoYourTurn": "Your turn — roll",
+  "ludoTapPiece": "Tap a piece to move it",
+  "ludoRolling": "Rolling…",
+  "ludoMoving": "Moving…",
+  "ludoBotTurn": "{seat} is thinking…",
+  "@ludoBotTurn": {
+    "description": "Shown while a bot takes its turn. The placeholder is a seat colour, already localised by the caller.",
+    "placeholders": {
+      "seat": {
+        "type": "String",
+        "example": "Yellow"
+      }
+    }
+  },
+  "ludoNoMove": "No legal move — turn passes",
+  "ludoThreeSixes": "Three sixes — turn forfeited",
+  "ludoCaptured": "Captured!",
+  "ludoYouWin": "You win!",
+  "ludoYouLose": "{seat} got home first",
+  "@ludoYouLose": {
+    "description": "Game over, the player lost. The placeholder is a seat colour.",
+    "placeholders": {
+      "seat": {
+        "type": "String",
+        "example": "Yellow"
+      }
+    }
+  },
+  "ludoRecordWins": "WINS",
+  "ludoRecordPlayed": "PLAYED",
+  "ludoSeatRed": "Red",
+  "ludoSeatGreen": "Green",
+  "ludoSeatYellow": "Yellow",
+  "ludoSeatBlue": "Blue",
+  "ludoHomeCount": "{count} home",
+  "@ludoHomeCount": {
+    "description": "How many of a seat's four pieces have finished.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "gamesBestScore": "BEST",
+  "gamesScore": "SCORE",
+  "gamesHighestTile": "BEST TILE",
+  "gamesNewGame": "New Game",
+  "gamesTryAgain": "Try Again",
+  "gamesPlayAgain": "Play Again",
+  "gamesUndo": "Undo",
+  "games2048Won": "You reached 2048!",
+  "games2048KeepGoing": "Keep Going",
+  "games2048GameOver": "No moves left",
+  "games2048Hint": "Swipe to move all tiles. Same numbers merge.",
+  "ticTacToeVsAi": "vs AI",
+  "ticTacToeTwoPlayer": "2 Players",
+  "ticTacToeYourTurn": "Your turn",
+  "ticTacToeAiTurn": "AI thinking…",
+  "ticTacToePlayerTurn": "{mark} to play",
+  "@ticTacToePlayerTurn": {
+    "description": "Whose turn it is in two-player mode.",
+    "placeholders": {
+      "mark": {
+        "type": "String",
+        "example": "X"
+      }
+    }
+  },
+  "ticTacToeYouWin": "You win!",
+  "ticTacToeYouLose": "AI wins",
+  "ticTacToeDraw": "Draw",
+  "ticTacToeMarkWins": "{mark} wins!",
+  "@ticTacToeMarkWins": {
+    "description": "Winner announcement in two-player mode.",
+    "placeholders": {
+      "mark": {
+        "type": "String",
+        "example": "X"
+      }
+    }
+  },
+  "ticTacToeRecordWins": "Won",
+  "ticTacToeRecordLosses": "Lost",
+  "ticTacToeRecordDraws": "Drawn",
+  "ticTacToeAiNote": "Only games against the AI are counted.",
+  "gamesResetRecords": "Reset records",
+  "gamesResetConfirmTitle": "Reset game records?",
+  "gamesResetConfirmBody": "Your best score and win record will be cleared. This cannot be undone.",
+  "gamesResetConfirmAction": "Reset",
+  "gamesCancel": "Cancel",
+  "gamesNoRecordsYet": "No games played yet",
   "heroTitle": "Track your next journey",
   "heroSubtitle": "Live status, PNR & platform info across India",
   "nearestStation": "Nearest Station",

@@ -7,29 +7,66 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/train_summary.dart';
 import 'language_controller.dart' show sharedPreferencesProvider;
 
-/// Where a stored recent's NAME came from.
+/// Where a stored recent's NAME came from, worst first.
 ///
-/// DELIBERATELY TWO VALUES, NOT FOUR. It would be tidier to record `railradar`
-/// and `catalog` separately, but the places that write a recent cannot tell them
-/// apart: `TrainRepository.betweenStations` falls through RailKit → RapidAPI →
-/// catalog and returns rows that look identical, and the screens that call [add]
-/// receive only the summary. Recording a provider we did not actually observe
-/// would be the same invention this project refuses elsewhere. So the tag records
-/// the one thing that is known for certain — whether the name came from RailKit's
-/// own payload — and everything else is honestly [unverified].
+/// THE ORDER WAS DELIBERATELY REVERSED, AND THE OLD REASONING IS WORTH KEEPING.
+/// This enum used to hold two values and rank `railkit` top, because RailKit's
+/// string is what a ticket prints and what a platform board shows: 16525 is
+/// `CAPE SBC EXPRESS` in every RailKit endpoint, and a card reading
+/// "KSR Bengaluru Express" was reported as wrong on exactly that ground.
+///
+/// It was reported the other way round afterwards, and the second report is the
+/// one that governs. RailKit's field is 16 characters and truncates mid-word
+/// (`RAJDHANI EXPRES`, `BRINDAVAN SF EX`); a results list of fifteen rows reading
+/// `TVCN SMVB SPL` / `QLN UBL SPL` is not something a passenger can scan. So the
+/// abbreviation is now the FLOOR rather than the ceiling, and the ranking prefers
+/// whichever source carries a readable full name.
+///
+/// What has not changed is the mechanic: a name may only ever be UPGRADED. The
+/// snapshot in storage still cannot be quietly overwritten by a lower-confidence
+/// source, which is what made a wrong name survive every relaunch.
 enum TrainNameSource {
-  /// Provenance not established: a search row (which may have come from RailKit,
-  /// RapidAPI or the local catalog), a catalog resolve, or a pre-v2 entry.
+  /// Provenance not established: a pre-v2 entry, or a row from a source that
+  /// did not say where its name came from.
   unverified,
 
-  /// Read from RailKit's `trackTrain` response while the user was tracking this
-  /// train — the form printed on a ticket and shown on a platform board. See
-  /// `TrackingController._applyLiveStatus`.
-  railkit;
+  /// Indian Railways' own 16-character abbreviated field, as returned by every
+  /// RailKit endpoint (`trackTrain`, `getAvailability`,
+  /// `searchTrainBetweenStations` — all three verified against captured
+  /// payloads). True to the ticket, but abbreviated and sometimes truncated.
+  railkit,
 
-  /// Whether a name from this source may overwrite one already stored as [other].
-  bool outranks(TrainNameSource other) =>
-      index > other.index; // railkit(1) > unverified(0)
+  /// The bundled `assets/data/train_names.json` catalog — a readable full name
+  /// for 4,861 numbers, available offline and with no request. Outranks
+  /// [railkit] because it is the readable form; ranked below [remote] and
+  /// [railradar] because the source dataset is from 2016. See [TrainNameCatalog].
+  catalog,
+
+  /// A name served by the `train-names` Edge Function from the shared
+  /// `train_names` table — RailRadar's name, learned from a route fetch some
+  /// other user's session already paid for, and held on a bounded 90-day TTL.
+  ///
+  /// BETWEEN THE TWO ON PURPOSE. The content is RailRadar's current full name, so
+  /// it outranks the 2016 bundled catalog outright. It ranks below [railradar]
+  /// because it is a cache of unknown age rather than a payload fetched this
+  /// minute, and the ranking's whole job is to prefer the fresher provenance when
+  /// the app happens to hold both. See [RemoteTrainNames].
+  remote,
+
+  /// RailRadar's current name for the train, read from a `train-route-detail`
+  /// payload the app fetched anyway — `KSR Bengaluru Express`,
+  /// `Mangaluru Central Mail`. Both current and full, so it wins outright.
+  railradar;
+
+  /// Whether a name from this source may overwrite one already stored as
+  /// [other]. railradar(4) > remote(3) > catalog(2) > railkit(1) >
+  /// unverified(0).
+  ///
+  /// Ordering is by declaration order, but nothing PERSISTS the index: entries
+  /// store `TrainNameSource.name` and unknown strings read back as [unverified]
+  /// (see `_sourceFromMap`). That is what made inserting [remote] in the middle
+  /// safe rather than a storage migration.
+  bool outranks(TrainNameSource other) => index > other.index;
 }
 
 /// Trains the user has actually opened, most recent first.
@@ -46,9 +83,11 @@ enum TrainNameSource {
 /// TWO THINGS THAT SNAPSHOT DOES NOT GET TO CLAIM.
 ///
 ///  1. The NAME is provenance-tagged and only ever upgraded, never silently
-///     replaced — see [TrainNameSource] and [updateName]. A card read
-///     "16525 KSR Bengaluru Express" for as long as that string sat in storage,
-///     because a snapshot was being replayed as though it were current.
+///     replaced — see [TrainNameSource] and [updateName]. The ranking there was
+///     reversed once already; what survives both versions is that a stored name
+///     is replaced only by a better-sourced one, because a snapshot was
+///     otherwise being replayed as though it were current and a wrong name
+///     survived every relaunch.
 ///  2. The dim states ("already departed", "not running today") are NOT computed
 ///     for these cards at all. They are derived from the stored departure time and
 ///     running-days mask, which describe the day the entry was captured, and a
@@ -155,11 +194,11 @@ class RecentTrainsNotifier extends Notifier<List<TrainSummary>> {
   /// Replaces the stored name for [trainNumber] when [source] is at least as
   /// authoritative as what is already held.
   ///
-  /// WRITE-BACK, NOT A FETCH. Called from the tracking controller once RailKit's
-  /// `trackTrain` response has named the train — a response the app polls anyway
-  /// for position and delay. That makes the correction free: no extra request, no
+  /// WRITE-BACK, NOT A FETCH. Called from the tracking controller once the route
+  /// and live payloads have named the train — payloads the app fetches anyway for
+  /// position and delay. That makes the correction free: no extra request, no
   /// quota, and it lands the first time the user opens a train whose stored name
-  /// was wrong.
+  /// was the operator's abbreviation.
   ///
   /// Does nothing when the train is not in the list. A recent is created by
   /// opening a train, never by tracking one that was never recorded.

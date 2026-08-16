@@ -147,6 +147,402 @@ abstract class L10n {
   /// **'Profile'**
   String get navProfile;
 
+  /// Fourth dock tab. Keep SHORT — four dock labels share the pill width, and this one has the least room at a 360dp screen width.
+  ///
+  /// In en, this message translates to:
+  /// **'Games'**
+  String get navGames;
+
+  /// No description provided for @gamesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline Games'**
+  String get gamesTitle;
+
+  /// No description provided for @gamesSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No signal needed — play anywhere on your journey'**
+  String get gamesSubtitle;
+
+  /// No description provided for @gamesSectionPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'PLAY'**
+  String get gamesSectionPlay;
+
+  /// No description provided for @gamesSectionRecords.
+  ///
+  /// In en, this message translates to:
+  /// **'YOUR RECORDS'**
+  String get gamesSectionRecords;
+
+  /// No description provided for @game2048Name.
+  ///
+  /// In en, this message translates to:
+  /// **'2048'**
+  String get game2048Name;
+
+  /// No description provided for @game2048Tagline.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe to merge tiles'**
+  String get game2048Tagline;
+
+  /// No description provided for @ticTacToeName.
+  ///
+  /// In en, this message translates to:
+  /// **'Tic-Tac-Toe'**
+  String get ticTacToeName;
+
+  /// No description provided for @ticTacToeTagline.
+  ///
+  /// In en, this message translates to:
+  /// **'Beat the unbeatable AI'**
+  String get ticTacToeTagline;
+
+  /// No description provided for @ludoName.
+  ///
+  /// In en, this message translates to:
+  /// **'Ludo'**
+  String get ludoName;
+
+  /// No description provided for @ludoTagline.
+  ///
+  /// In en, this message translates to:
+  /// **'Race four pieces home'**
+  String get ludoTagline;
+
+  /// No description provided for @ludoStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start Game'**
+  String get ludoStart;
+
+  /// No description provided for @ludoSetupTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Ludo'**
+  String get ludoSetupTitle;
+
+  /// No description provided for @ludoSetupBody.
+  ///
+  /// In en, this message translates to:
+  /// **'You play red and roll first. Get all four pieces home before the bot does.'**
+  String get ludoSetupBody;
+
+  /// No description provided for @ludoOpponents.
+  ///
+  /// In en, this message translates to:
+  /// **'OPPONENTS'**
+  String get ludoOpponents;
+
+  /// No description provided for @ludoOneBot.
+  ///
+  /// In en, this message translates to:
+  /// **'1 bot'**
+  String get ludoOneBot;
+
+  /// No description provided for @ludoDifficulty.
+  ///
+  /// In en, this message translates to:
+  /// **'DIFFICULTY'**
+  String get ludoDifficulty;
+
+  /// No description provided for @ludoCasual.
+  ///
+  /// In en, this message translates to:
+  /// **'Casual'**
+  String get ludoCasual;
+
+  /// No description provided for @ludoSharp.
+  ///
+  /// In en, this message translates to:
+  /// **'Sharp'**
+  String get ludoSharp;
+
+  /// No description provided for @ludoYourTurn.
+  ///
+  /// In en, this message translates to:
+  /// **'Your turn — roll'**
+  String get ludoYourTurn;
+
+  /// No description provided for @ludoTapPiece.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a piece to move it'**
+  String get ludoTapPiece;
+
+  /// No description provided for @ludoRolling.
+  ///
+  /// In en, this message translates to:
+  /// **'Rolling…'**
+  String get ludoRolling;
+
+  /// No description provided for @ludoMoving.
+  ///
+  /// In en, this message translates to:
+  /// **'Moving…'**
+  String get ludoMoving;
+
+  /// Shown while a bot takes its turn. The placeholder is a seat colour, already localised by the caller.
+  ///
+  /// In en, this message translates to:
+  /// **'{seat} is thinking…'**
+  String ludoBotTurn(String seat);
+
+  /// No description provided for @ludoNoMove.
+  ///
+  /// In en, this message translates to:
+  /// **'No legal move — turn passes'**
+  String get ludoNoMove;
+
+  /// No description provided for @ludoThreeSixes.
+  ///
+  /// In en, this message translates to:
+  /// **'Three sixes — turn forfeited'**
+  String get ludoThreeSixes;
+
+  /// No description provided for @ludoCaptured.
+  ///
+  /// In en, this message translates to:
+  /// **'Captured!'**
+  String get ludoCaptured;
+
+  /// No description provided for @ludoYouWin.
+  ///
+  /// In en, this message translates to:
+  /// **'You win!'**
+  String get ludoYouWin;
+
+  /// Game over, the player lost. The placeholder is a seat colour.
+  ///
+  /// In en, this message translates to:
+  /// **'{seat} got home first'**
+  String ludoYouLose(String seat);
+
+  /// No description provided for @ludoRecordWins.
+  ///
+  /// In en, this message translates to:
+  /// **'WINS'**
+  String get ludoRecordWins;
+
+  /// No description provided for @ludoRecordPlayed.
+  ///
+  /// In en, this message translates to:
+  /// **'PLAYED'**
+  String get ludoRecordPlayed;
+
+  /// No description provided for @ludoSeatRed.
+  ///
+  /// In en, this message translates to:
+  /// **'Red'**
+  String get ludoSeatRed;
+
+  /// No description provided for @ludoSeatGreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Green'**
+  String get ludoSeatGreen;
+
+  /// No description provided for @ludoSeatYellow.
+  ///
+  /// In en, this message translates to:
+  /// **'Yellow'**
+  String get ludoSeatYellow;
+
+  /// No description provided for @ludoSeatBlue.
+  ///
+  /// In en, this message translates to:
+  /// **'Blue'**
+  String get ludoSeatBlue;
+
+  /// How many of a seat's four pieces have finished.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} home'**
+  String ludoHomeCount(int count);
+
+  /// No description provided for @gamesBestScore.
+  ///
+  /// In en, this message translates to:
+  /// **'BEST'**
+  String get gamesBestScore;
+
+  /// No description provided for @gamesScore.
+  ///
+  /// In en, this message translates to:
+  /// **'SCORE'**
+  String get gamesScore;
+
+  /// No description provided for @gamesHighestTile.
+  ///
+  /// In en, this message translates to:
+  /// **'BEST TILE'**
+  String get gamesHighestTile;
+
+  /// No description provided for @gamesNewGame.
+  ///
+  /// In en, this message translates to:
+  /// **'New Game'**
+  String get gamesNewGame;
+
+  /// No description provided for @gamesTryAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Try Again'**
+  String get gamesTryAgain;
+
+  /// No description provided for @gamesPlayAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Play Again'**
+  String get gamesPlayAgain;
+
+  /// No description provided for @gamesUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get gamesUndo;
+
+  /// No description provided for @games2048Won.
+  ///
+  /// In en, this message translates to:
+  /// **'You reached 2048!'**
+  String get games2048Won;
+
+  /// No description provided for @games2048KeepGoing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep Going'**
+  String get games2048KeepGoing;
+
+  /// No description provided for @games2048GameOver.
+  ///
+  /// In en, this message translates to:
+  /// **'No moves left'**
+  String get games2048GameOver;
+
+  /// No description provided for @games2048Hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe to move all tiles. Same numbers merge.'**
+  String get games2048Hint;
+
+  /// No description provided for @ticTacToeVsAi.
+  ///
+  /// In en, this message translates to:
+  /// **'vs AI'**
+  String get ticTacToeVsAi;
+
+  /// No description provided for @ticTacToeTwoPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'2 Players'**
+  String get ticTacToeTwoPlayer;
+
+  /// No description provided for @ticTacToeYourTurn.
+  ///
+  /// In en, this message translates to:
+  /// **'Your turn'**
+  String get ticTacToeYourTurn;
+
+  /// No description provided for @ticTacToeAiTurn.
+  ///
+  /// In en, this message translates to:
+  /// **'AI thinking…'**
+  String get ticTacToeAiTurn;
+
+  /// Whose turn it is in two-player mode.
+  ///
+  /// In en, this message translates to:
+  /// **'{mark} to play'**
+  String ticTacToePlayerTurn(String mark);
+
+  /// No description provided for @ticTacToeYouWin.
+  ///
+  /// In en, this message translates to:
+  /// **'You win!'**
+  String get ticTacToeYouWin;
+
+  /// No description provided for @ticTacToeYouLose.
+  ///
+  /// In en, this message translates to:
+  /// **'AI wins'**
+  String get ticTacToeYouLose;
+
+  /// No description provided for @ticTacToeDraw.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw'**
+  String get ticTacToeDraw;
+
+  /// Winner announcement in two-player mode.
+  ///
+  /// In en, this message translates to:
+  /// **'{mark} wins!'**
+  String ticTacToeMarkWins(String mark);
+
+  /// No description provided for @ticTacToeRecordWins.
+  ///
+  /// In en, this message translates to:
+  /// **'Won'**
+  String get ticTacToeRecordWins;
+
+  /// No description provided for @ticTacToeRecordLosses.
+  ///
+  /// In en, this message translates to:
+  /// **'Lost'**
+  String get ticTacToeRecordLosses;
+
+  /// No description provided for @ticTacToeRecordDraws.
+  ///
+  /// In en, this message translates to:
+  /// **'Drawn'**
+  String get ticTacToeRecordDraws;
+
+  /// No description provided for @ticTacToeAiNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Only games against the AI are counted.'**
+  String get ticTacToeAiNote;
+
+  /// No description provided for @gamesResetRecords.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset records'**
+  String get gamesResetRecords;
+
+  /// No description provided for @gamesResetConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset game records?'**
+  String get gamesResetConfirmTitle;
+
+  /// No description provided for @gamesResetConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your best score and win record will be cleared. This cannot be undone.'**
+  String get gamesResetConfirmBody;
+
+  /// No description provided for @gamesResetConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get gamesResetConfirmAction;
+
+  /// No description provided for @gamesCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get gamesCancel;
+
+  /// No description provided for @gamesNoRecordsYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No games played yet'**
+  String get gamesNoRecordsYet;
+
   /// No description provided for @heroTitle.
   ///
   /// In en, this message translates to:

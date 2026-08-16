@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.1+2
+version: 1.1.0+4
 
 environment:
   sdk: ^3.12.2
@@ -87,6 +87,12 @@ flutter:
     # stations.json (which ships without geometry). 222 KB, 8,697 of 8,989
     # codes (96.8%); loaded lazily on first use, never at launch.
     - assets/data/station_coords.json
+    # Number -> readable train name, so a results row reads "Kanyakumari -
+    # Bengaluru Island Express" instead of the operator's 16-character
+    # "CAPE SBC EXPRESS". 4,861 five-digit trains, ~214 KB, loaded lazily.
+    # Built by tool/generate_train_names.dart from the CC0 DataMeet dataset —
+    # see that file for the vintage and coverage caveats.
+    - assets/data/train_names.json
     - assets/data/junction_corridors.json
     - assets/branding/
     - .env

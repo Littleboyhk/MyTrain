@@ -21,6 +21,7 @@ import '../models/geo_point.dart';
 import '../models/journey.dart';
 import '../models/station.dart';
 import '../models/train_summary.dart';
+import 'train_name_catalog.dart';
 
 String _s(dynamic v, [String fallback = '']) {
   final s = v?.toString().trim() ?? '';
@@ -46,10 +47,16 @@ Journey? journeyFromRailRadarRoute(dynamic data) {
         ? (m['train'] as Map).cast<String, dynamic>()
         : <String, dynamic>{};
     final number = _s(train['number']);
-    final name = _s(
-      train['name'],
-      number.isEmpty ? 'Train' : 'Train $number',
-    );
+    // RAILRADAR'S OWN NAME IS THE BEST ONE THE APP CAN GET, so it is taken
+    // verbatim and is NOT passed through the catalog. It is the current name
+    // ("KSR Bengaluru Express", "Mangaluru Central Mail" — verified against
+    // captured payloads for 16525 and 12601), whereas the bundled catalog is a
+    // 2016 source. The catalog only stands in when this payload carries no name,
+    // which is the one case where a 2016 full name beats `Train 16525`.
+    final railradarName = _s(train['name']);
+    final name = railradarName.isNotEmpty
+        ? railradarName
+        : resolveTrainName(number, '');
 
     // Anchor clock times to today so the timeline can render them.
     // `arrivalDay`/`departureDay` are 1-based day-of-run counters.

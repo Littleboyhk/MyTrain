@@ -16,7 +16,6 @@ import '../theme/app_theme.dart';
 import '../theme/glass_theme.dart';
 import '../theme/motion.dart';
 import '../utils/haptics.dart';
-import '../utils/train_name.dart';
 import '../widgets/berth_bay_view.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/icon_action_button.dart';
@@ -463,31 +462,29 @@ class _HeaderCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // The provider's own name stays primary. `YPR TVCN GR EXP` is
-                    // what RailKit sends and what is printed on the ticket.
+                    // The resolved readable name — the catalog's, or the
+                    // provider's own with its abbreviations expanded. See
+                    // resolveTrainName; the tiering is decided there, not here.
+                    //
+                    // A SECOND, DERIVED LINE USED TO SIT BELOW THIS. It showed
+                    // `expandTrainName(t.name)` in muted type, because the primary
+                    // line was then the provider's raw `YPR TVCN GR EXP` and the
+                    // long form was ours rather than the railway's. Now that the
+                    // primary line is already the expanded form, that call can
+                    // only ever return null — expandTrainName reports "nothing
+                    // changed" as null — so the widget was dead. Removed rather
+                    // than left to look meaningful.
+                    //
+                    // If the operator's abbreviation is wanted back as a
+                    // secondary line, it has to be plumbed through as its own
+                    // field: resolveTrainName replaces it, so it is no longer
+                    // recoverable from `t.name`.
                     Text(
                       t.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppText.titleStrong.copyWith(fontSize: 16),
                     ),
-                    // The readable long form, DERIVED. Secondary and muted because
-                    // it is ours, not the railway's — see expandTrainName. Omitted
-                    // entirely when nothing could be expanded, rather than
-                    // repeating the line above.
-                    if (expandTrainName(t.name) case final String long)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          long,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.label.copyWith(
-                            color: AppColors.textMuted,
-                            fontSize: 11.5,
-                          ),
-                        ),
-                      ),
                   ],
                 ),
               ),

@@ -39,6 +39,21 @@ class Motion {
   /// Skeleton loading shimmer sweep.
   static const Duration skeletonSweep = Duration(milliseconds: 1150);
 
+  /// Ludo: how long the die tumbles before it settles on a face.
+  ///
+  /// Long enough to read as a roll rather than a number change — the value is
+  /// already decided when the animation starts, so this duration is entirely
+  /// about making the result feel earned.
+  static const Duration ludoDiceRoll = Duration(milliseconds: 520);
+
+  /// Ludo: one square of piece movement.
+  ///
+  /// A piece walks its roll square by square rather than sliding straight to the
+  /// destination, because a straight tween cuts the corner and crosses the middle
+  /// of the board. Six of these is just over a second, which is about as long as a
+  /// move can take before it feels slow.
+  static const Duration ludoPieceHop = Duration(milliseconds: 160);
+
   /// Button press-in / release.
   static const Duration press = Duration(milliseconds: 140);
 

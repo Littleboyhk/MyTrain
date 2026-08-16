@@ -10,6 +10,7 @@ import '../models/pnr_status.dart';
 import '../models/rail_station.dart';
 import '../models/train_summary.dart';
 import '../utils/train_type_helper.dart';
+import 'train_name_catalog.dart';
 import 'train_repository.dart';
 
 /// Exception thrown when RapidAPI operations fail.
@@ -267,7 +268,10 @@ class RapidApiService {
 
       results.add(TrainSummary(
         number: number,
-        name: name.isEmpty ? 'Express $number' : name,
+        // Catalog first, exactly as on the RailKit path — this is the same
+        // results list, just a different upstream, and the two must not disagree
+        // about a train's name depending on which one answered.
+        name: resolveTrainName(number, name),
         fromCode: fromCode,
         fromName: fromName,
         toCode: toCode,
@@ -455,7 +459,7 @@ class RapidApiService {
       pnr: pnr,
       train: TrainSummary(
         number: trainNum,
-        name: trainName,
+        name: resolveTrainName(trainNum, trainName),
         // An em dash when the response did not state it, matching what the
         // RailKit mapper already does. Obviously-not-a-station-code beats a
         // specific real station: this path used to claim every unstated journey

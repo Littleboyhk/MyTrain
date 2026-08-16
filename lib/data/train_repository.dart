@@ -6,6 +6,7 @@ import '../models/train_summary.dart';
 import 'railkit_mappers.dart';
 import 'railkit_service.dart';
 import 'rapidapi_service.dart';
+import 'train_name_catalog.dart';
 
 /// Validation helper to enforce authentic 5-digit Indian Railways train numbers.
 bool isValidIRTrainNumber(String number) {
@@ -21,33 +22,43 @@ class TrainRepository {
 
   /// Real Indian Railways train catalog powering route and number searches.
   ///
-  /// EVERY `name` HERE IS RAILKIT'S, VERBATIM. Captured from the deployed
-  /// `train-info` Edge Function on 2026-08-15, one call per number, responses kept
-  /// in `.livecheck/train_info_<number>.json`.
+  /// EVERY `name` HERE IS RAILKIT'S, VERBATIM, AND IS NO LONGER WHAT A CARD
+  /// SHOWS. Captured from the deployed `train-info` Edge Function on 2026-08-15,
+  /// one call per number, responses kept in `.livecheck/train_info_<number>.json`.
+  /// The field is kept because it is the only verified, dated record of what the
+  /// operator calls these trains; the string a user reads is now produced by
+  /// [resolveTrainName] and comes from `assets/data/train_names.json`.
   ///
-  /// They used to be hand-written descriptions — `Kayankulam–Bangalore Express`,
-  /// `Kochuveli–Bangalore Express` and so on — which no provider returns and which
-  /// therefore made this catalog a third naming style: the route search showed
-  /// RailKit's `CAPE SBC EXPRESS`, the tracking header showed RailRadar's
-  /// `KSR Bengaluru Express`, and a by-number search showed neither, because
-  /// [resolveNumber] is consulted before the network. Eight of them still said
-  /// "Bangalore" a decade after the station became KSR Bengaluru.
+  /// WHY THE DISPLAY NAME MOVED OUT. These were hand-written descriptions once
+  /// (`Kayankulam–Bangalore Express`), which no provider returned and which made
+  /// this catalog a third naming style — the route search showed RailKit's
+  /// `CAPE SBC EXPRESS`, the tracking header showed RailRadar's
+  /// `KSR Bengaluru Express`, and a by-number search showed neither. Replacing
+  /// them with RailKit's verbatim string fixed the divergence and was correct on
+  /// its own terms: that string is what a ticket prints.
   ///
-  /// TWO CONSEQUENCES WORTH KNOWING BEFORE "TIDYING" THESE.
+  /// It was then reported as unreadable, which it is. RailKit's field is 16
+  /// characters and truncates mid-word — `RAJDHANI EXPRES`, `SHATABDI EXPRES`,
+  /// `BRINDAVAN SF EX` are all in the list below, verbatim, not typos here. So
+  /// the display name moved to one shared resolver instead of being re-typed into
+  /// this list a second time. That keeps the single-authority property the last
+  /// round bought, without the abbreviation.
   ///
-  ///  * Some are truncated mid-word — `RAJDHANI EXPRES`, `SHATABDI EXPRES`,
-  ///    `BRINDAVAN SF EX`. That is RailKit's own 16-character field, not a typo
-  ///    here, and it is what every other screen in the app already displays for
-  ///    those trains. Expanding them would re-introduce the divergence.
-  ///  * Some carry less information than the old strings: 12002 is just
-  ///    `SHATABDI EXPRES`, not "Bhopal Shatabdi". Consistency with what the
-  ///    provider says was chosen over a nicer label, because the label is what a
-  ///    passenger matches against a platform board.
+  /// DO NOT "TIDY" THESE INTO READABLE FORM. Two of them are load-bearing
+  /// disagreements with the bundled 2016 dataset, and the verbatim field is how
+  /// that is detectable:
   ///
-  /// `searchByNumberOrName` matches these strings, so name search now works on the
-  /// provider's vocabulary: "Karnataka" and "Brindavan" still hit, "Bhopal" and
-  /// "Howrah" no longer do. City-name searches keep working through `fromName` /
-  /// `toName`, which are unchanged.
+  ///  * 12723 is `TELANGANA SF EXP` here and "Andhra Pradesh Express" in the
+  ///    2016 data. The train was renamed after the state split; RailKit is
+  ///    right and the dataset is stale.
+  ///  * 16316 is `TVCN MYS EXP` and terminates at Mysuru — verified against
+  ///    `train-info` on 2026-08-15. The 2016 data calls it a Bengaluru train.
+  ///
+  /// Both are corrected in `tool/generate_train_names.dart`, not here.
+  ///
+  /// `searchByNumberOrName` matches these strings AND the resolved display names,
+  /// so both vocabularies work: "Brindavan" and "Karnataka" hit the provider
+  /// string, "Bengaluru" and "Chennai Central" the resolved one.
   ///
   /// The route/time fields are NOT verified to the same standard — see the
   /// discrepancies noted for 12259 and 16316 in FOLLOWUPS.md.
@@ -486,14 +497,22 @@ class TrainRepository {
 
     for (final t in catalog) {
       if (!isValidIRTrainNumber(t.number)) continue;
+      // MATCHED AGAINST BOTH VOCABULARIES. `t.name` is the operator's string
+      // ("KARNATAKA EXP", "TELANGANA SF EXP") and the resolved name is the
+      // readable one ("Karnataka Express"), and a user may reasonably type
+      // either. Searching both is why renaming the display form cost no search
+      // hits: "Brindavan" matches the provider string, "Bengaluru" the resolved
+      // one.
+      final resolved = _named(t);
       if (t.number.contains(q) ||
           t.name.toLowerCase().contains(q) ||
+          resolved.name.toLowerCase().contains(q) ||
           t.fromCode.toLowerCase().contains(q) ||
           t.toCode.toLowerCase().contains(q) ||
           t.fromName.toLowerCase().contains(q) ||
           t.toName.toLowerCase().contains(q) ||
           t.type.toLowerCase().contains(q)) {
-        results.add(t);
+        results.add(resolved);
       }
     }
     return results;
@@ -505,12 +524,39 @@ class TrainRepository {
   /// fabricate a "Mumbai Central → New Delhi" express (defaulting to 12951) for
   /// ANY unknown number, which showed users a route that wasn't the train they
   /// asked for. Callers must handle null (fetch real data or show an error).
+  ///
+  /// The NAME on the returned summary is the resolved display name, not the
+  /// catalog's stored provider string — see the note on [catalog].
   TrainSummary? resolveNumber(String number) {
     final n = number.trim();
     for (final t in catalog) {
-      if (t.number == n && isValidIRTrainNumber(t.number)) return t;
+      if (t.number == n && isValidIRTrainNumber(t.number)) {
+        return _named(t);
+      }
     }
     return null;
+  }
+
+  /// Same row with its display name resolved. [TrainSummary] has no `copyWith`.
+  static TrainSummary _named(TrainSummary t) {
+    final name = resolveTrainName(t.number, t.name);
+    if (name == t.name) return t;
+    return TrainSummary(
+      number: t.number,
+      name: name,
+      fromCode: t.fromCode,
+      fromName: t.fromName,
+      toCode: t.toCode,
+      toName: t.toName,
+      departure: t.departure,
+      arrival: t.arrival,
+      duration: t.duration,
+      daysLabel: t.daysLabel,
+      type: t.type,
+      arrivalDayOffset: t.arrivalDayOffset,
+      runningDaysMask: t.runningDaysMask,
+      runsUntilLabel: t.runsUntilLabel,
+    );
   }
 
   /// In-flight searches, keyed `FROM|TO`. NOT a result cache — entries are
@@ -554,6 +600,13 @@ class TrainRepository {
     RailStation to, {
     DateTime? date,
   }) async {
+    // NAMES BEFORE ROWS. Every branch below produces rows whose name is resolved
+    // through TrainNameCatalog, and a synchronous lookup against an unloaded
+    // catalog silently returns null — which would show the operator's
+    // abbreviation on exactly the screen this was reported against. Awaiting a
+    // cache that is already warm costs nothing after the first call.
+    await TrainNameCatalog.tryLoad();
+
     // 0) RailKit via Supabase (preferred): server-cached + quota-tracked, so
     //    repeat searches for the same route cost zero RailKit requests.
     const railkit = RailKitService();
@@ -613,7 +666,10 @@ class TrainRepository {
           (matchFromCity && matchToCode);
     }).map((t) => TrainSummary(
           number: t.number,
-          name: t.name,
+          // The catalog stores the operator's verbatim string as provenance; what
+          // a card shows is decided in one place for every source. See the note
+          // on [catalog].
+          name: resolveTrainName(t.number, t.name),
           fromCode: from.code,
           fromName: from.name,
           toCode: to.code,

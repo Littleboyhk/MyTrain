@@ -20,12 +20,18 @@ void main() {
       expect(trainRepository.resolveNumber('12257'), isNotNull);
     });
 
-    test('carries the name RailKit gives it, not a hand-written one', () {
-      // Captured from `train-info` on 2026-08-15: "YPR TVCN GR EXP". The point of
-      // this assertion is that the catalog stops being a third naming style for
-      // at least this train — see the entry's provenance comment.
+    test('carries a readable name, not the operator abbreviation', () {
+      // The catalog STORES RailKit's `YPR TVCN GR EXP`, captured from
+      // `train-info` on 2026-08-15, but resolveNumber returns the DISPLAY name.
+      // With no bundled asset in a plain unit test the resolver falls to tier 3,
+      // expanding the abbreviation it was given — which is why this reads
+      // "Garib Rath Express" rather than "GR EXP" and yet still carries the
+      // station codes.
+      //
+      // This assertion was `'YPR TVCN GR EXP'` before the naming reversal; the
+      // catalog no longer decides what a card shows.
       final t = trainRepository.resolveNumber('12257')!;
-      expect(t.name, 'YPR TVCN GR EXP');
+      expect(t.name, 'YPR TVCN Garib Rath Express');
       expect(t.fromCode, 'YPR');
       expect(t.toCode, 'TVCN');
       expect(t.departure, '20:45');

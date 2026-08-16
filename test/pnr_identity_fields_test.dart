@@ -165,7 +165,11 @@ void main() {
         }),
         '1234567890',
       )!;
-      expect(r.train.name, 'KARNATAKA EXP');
+      // Read across the alias list, then resolved for display: with no bundled
+      // asset in a unit test the resolver expands the provider's abbreviation,
+      // so `EXP` becomes `Express`. The alias-reading — which is what this test
+      // is about — is unchanged.
+      expect(r.train.name, 'KARNATAKA Express');
       expect(r.train.fromCode, 'SBC');
       expect(r.train.toCode, 'NDLS');
     });

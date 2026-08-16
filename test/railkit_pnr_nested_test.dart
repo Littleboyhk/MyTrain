@@ -88,7 +88,10 @@ void main() {
     test('train number and name', () {
       final r = pnrFromRailkit(real(), '0000000000')!;
       expect(r.train.number, '12257');
-      expect(r.train.name, 'YPR TVCN GR EXP');
+      // The payload carries `YPR TVCN GR EXP`; what a screen shows is the
+      // resolved form. See resolveTrainName — tier 3 here, since a unit test has
+      // no asset bundle.
+      expect(r.train.name, 'YPR TVCN Garib Rath Express');
     });
 
     test('from and to show CODE and NAME, not the code twice', () {

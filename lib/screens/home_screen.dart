@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/cupertino.dart';
@@ -18,6 +17,7 @@ import '../models/train_summary.dart';
 import '../theme/app_colors.dart';
 import '../theme/glass_theme.dart';
 import '../utils/haptics.dart';
+import '../theme/games_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/language_picker_sheet.dart';
@@ -27,6 +27,7 @@ import '../widgets/nearby_stations_sheet.dart';
 import '../widgets/route_mini_visual.dart';
 import '../widgets/route_map_slot.dart';
 import '../widgets/train_number_tag.dart';
+import 'games/games_hub_screen.dart';
 import 'live_tracking_screen.dart';
 import 'pnr_status_screen.dart';
 import 'settings_screen.dart';
@@ -49,8 +50,6 @@ const double _kSearchGap = 14;
 /// exactly on the seam between them (no guessed pixel offset).
 const double _kFieldHeight = 60;
 
-bool _isOnTime(TrainSummary t) => true;
-
 String _tier(TrainSummary t) {
   final s = t.type.toLowerCase();
   if (['rajdhani', 'shatabdi', 'duronto', 'superfast', 'sf', 'vande']
@@ -61,18 +60,13 @@ String _tier(TrainSummary t) {
   return 'Passenger';
 }
 
-List<String> _tags(TrainSummary t, L10n l) {
-  final h = t.number.hashCode.abs();
-  return [
-    h % 2 == 0 ? l.acThreeTier : l.acTwoTier,
-    if (h % 3 != 0) l.pantry,
-    l.liveGps,
-  ];
-}
-
 /// The app's home: a glassmorphic browse-and-track surface with a floating
 /// glass dock. Tabs swap via [IndexedStack] (iOS-style, no page slide); every
 /// color reads from [GlassTheme] so it renders in both light and dark.
+/// Identifies the opaque tab backdrop layer, so its painted alpha can be measured
+/// during a transition — see `test/tab_transition_backdrop_test.dart`.
+const Key tabBackdropKey = ValueKey('home-tab-backdrop');
+
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -132,14 +126,63 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String? _row2; // no type filter
   int _navIndex = 0;
 
+  /// How long a dock tab swap takes. Shared by the content switcher and the
+  /// backdrop below so the two cannot drift apart.
+  static const Duration _tabSwap = Duration(milliseconds: 240);
+
+  /// An opaque backdrop for a tab that does not sit on the global aurora.
+  ///
+  /// WHAT THIS FIXES. Three of the four tabs paint no background at all: their
+  /// scaffolds are transparent and `MeshBackground` is a no-op, so the global
+  /// [AuroraBackground] injected in `MaterialApp.builder` IS their background.
+  /// The Games tab is the exception — it is opaque arcade ink by design (see
+  /// `games_theme.dart`).
+  ///
+  /// That difference showed up in the tab transition. [AnimatedSwitcher]
+  /// cross-fades the two tabs, and the switcher's own scale (0.97 -> 1) and slide
+  /// leave the incoming child slightly inside the viewport for the first frames.
+  /// With nothing opaque behind it, both effects revealed the aurora: a thin band
+  /// around the edge from the scale, and — larger — a wash across the whole tab
+  /// area, because at the midpoint of a cross-fade neither child is fully opaque
+  /// (each is at ~50%, so ~25% of what is behind them shows through). Against a
+  /// dark-mode aurora, which is flat black, that is invisible. Against the
+  /// LIGHT-mode aurora it is a pale violet flash over a dark screen.
+  ///
+  /// So the tab declares its backdrop here and the [Stack] paints it as a layer
+  /// that is NOT scaled and NOT slid — full bounds, every frame. The switcher's
+  /// transition is untouched, which is the point: the other three tabs keep
+  /// exactly the motion they had.
+  ///
+  /// It fades rather than snapping, because the outgoing tab is translucent and an
+  /// instant swap would replace ITS background mid-exit — a light-to-dark flash on
+  /// the way in. See [_backdropFade] for why the fade is shorter than the swap.
+  Color? _tabBackdrop(int index) => index == 2 ? GamesTheme.ink : null;
+
+  /// Deliberately much shorter than [_tabSwap], and the length was measured rather
+  /// than guessed.
+  ///
+  /// The aurora can only be seen once the outgoing tab has started to fade, so the
+  /// backdrop has to be opaque early or it is not doing its job. Sampled frames of
+  /// the real transition (`test/tab_transition_backdrop_test.dart`) show how much
+  /// background is still visible at the screen edge:
+  ///
+  ///   no backdrop   0.92 at 20ms   0.84 at 40ms   0.25 at 60ms   0.11 at 80ms
+  ///   140ms fade    0.72           0.48           0.10           0.02
+  ///   80ms fade     0.57           0.27           0.02           0.00
+  ///
+  /// 80ms reaches full ink a third of the way into the swap and takes the edge to
+  /// zero by then. Snapping instantly would be better still on paper, but the
+  /// outgoing tab is translucent and has no background of its own, so an instant
+  /// swap replaces ITS background in one frame — a light-to-dark flash on the way
+  /// in, most of all in light mode where the aurora is pale.
+  static const Duration _backdropFade = Duration(milliseconds: 80);
+
   /// Row-2 filter keys. Labels are localized at build time; the KEY stays
   /// English so the filtering logic never depends on the display language.
   static const _row2Keys = [
     'Express',
     'Superfast',
     'Passenger',
-    'On Time',
-    'Delayed',
   ];
 
   List<String> _row1Labels(L10n t) => [
@@ -154,8 +197,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         'Express' => t.filterExpress,
         'Superfast' => t.filterSuperfast,
         'Passenger' => t.filterPassenger,
-        'On Time' => t.filterOnTime,
-        'Delayed' => t.filterDelayed,
         _ => key,
       };
 
@@ -248,10 +289,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         return list.where((t) => _tier(t) == 'Superfast').toList();
       case 'Passenger':
         return list.where((t) => _tier(t) == 'Passenger').toList();
-      case 'On Time':
-        return list.where(_isOnTime).toList();
-      case 'Delayed':
-        return list.where((t) => !_isOnTime(t)).toList();
     }
     return list;
   }
@@ -436,44 +473,81 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       body: Stack(
         children: [
           const Positioned.fill(child: MeshBackground()),
+          // The declared backdrop for the active tab, between the global aurora and
+          // the tab content. Unscaled and unslid on purpose — see [_tabBackdrop].
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedContainer(
+                // Keyed so a test can read the alpha this layer is actually
+                // painting; the app has many IgnorePointers and DecoratedBoxes, and
+                // finding this one by type is guesswork.
+                key: tabBackdropKey,
+                duration: _backdropFade,
+                curve: Curves.easeOut,
+                color: _tabBackdrop(_navIndex) ?? Colors.transparent,
+              ),
+            ),
+          ),
           Positioned.fill(
             child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 240),
+              duration: _tabSwap,
               switchInCurve: Curves.easeOutCubic,
               switchOutCurve: Curves.easeInCubic,
               transitionBuilder: (child, animation) {
-                return FadeTransition(
-                  opacity: CurvedAnimation(
-                    parent: animation,
-                    curve: Curves.easeInOut,
-                  ),
+                final int? tabIndex = child.key is ValueKey<int>
+                    ? (child.key as ValueKey<int>).value
+                    : null;
+                final Color? tabBg =
+                    tabIndex != null ? _tabBackdrop(tabIndex) : null;
+
+                final curvedFade = CurvedAnimation(
+                  parent: animation,
+                  curve: Curves.easeInOut,
+                );
+                final curvedMotion = CurvedAnimation(
+                  parent: animation,
+                  curve: Curves.easeOutCubic,
+                );
+
+                final content = FadeTransition(
+                  opacity: curvedFade,
                   child: ScaleTransition(
                     scale: Tween<double>(begin: 0.97, end: 1.0).animate(
-                      CurvedAnimation(
-                        parent: animation,
-                        curve: Curves.easeOutCubic,
-                      ),
+                      curvedMotion,
                     ),
                     child: SlideTransition(
                       position: Tween<Offset>(
                         begin: const Offset(0, 0.015),
                         end: Offset.zero,
                       ).animate(
-                        CurvedAnimation(
-                          parent: animation,
-                          curve: Curves.easeOutCubic,
-                        ),
+                        curvedMotion,
                       ),
                       child: child,
                     ),
                   ),
                 );
+
+                if (tabBg != null && tabBg != Colors.transparent) {
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      FadeTransition(
+                        opacity: curvedFade,
+                        child: ColoredBox(color: tabBg),
+                      ),
+                      content,
+                    ],
+                  );
+                }
+
+                return content;
               },
               child: KeyedSubtree(
                 key: ValueKey<int>(_navIndex),
                 child: switch (_navIndex) {
                   0 => _trackTab(g),
                   1 => const PnrStatusScreen(embedded: true),
+                  2 => const GamesHubScreen(embedded: true),
                   _ => const SettingsScreen(embedded: true),
                 },
               ),
@@ -1428,9 +1502,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final items = [
       t.navTrack,
       t.navPnr,
+      t.navGames,
       t.navProfile,
     ];
-    const n = 3;
+    // FOUR, NOT THREE. The pill geometry below is written against `n` rather than
+    // a literal, so the count is the only thing that changes: `widthFactor 1 / n`
+    // sizes the pill and `-1 + 2 * (index / (n - 1))` places it. That alignment
+    // formula is exact at every index, not just the ends — with n = 4 it yields
+    // -1, -1/3, +1/3, +1, which is precisely the centre of each quarter, because
+    // Alignment maps [-1, 1] across the free space LEFT OVER after the child's
+    // width is subtracted. `games_dock_test.dart` pins all four positions.
+    const n = 4;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 0, 28, 12),
@@ -1506,11 +1588,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             width: 20,
             height: 20,
             child: CustomPaint(
-              painter: index == 0
-                  ? _TrackIconPainter(color: color)
-                  : index == 1
-                      ? _PnrIconPainter(color: color)
-                      : _ProfileIconPainter(color: color),
+              painter: switch (index) {
+                0 => _TrackIconPainter(color: color),
+                1 => _PnrIconPainter(color: color),
+                2 => _GamesIconPainter(color: color),
+                _ => _ProfileIconPainter(color: color),
+              },
             ),
           ),
         ),
@@ -1981,8 +2064,6 @@ class _TrainCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final g = context.glass;
-    final onTime = _isOnTime(train);
-    final tags = _tags(train, L10n.of(context));
 
     return GlassCard(
       onTap: onTap,
@@ -2007,7 +2088,7 @@ class _TrainCard extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  train.name,
+                  train.displayName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -2017,14 +2098,21 @@ class _TrainCard extends StatelessWidget {
                   ),
                 ),
               ),
+              if (train.type.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Text(
+                  train.type,
+                  style: TextStyle(
+                    color: g.textMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 10),
           _routeLine(g),
-          const SizedBox(height: 14),
-          Row(
-            children: [for (final t in tags) _tagChip(g, t)],
-          ),
         ],
       ),
     );
@@ -2085,265 +2173,6 @@ class _TrainCard extends StatelessWidget {
       ],
     );
   }
-
-  Widget _tagChip(GlassTheme g, String label) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      // Glass-lite (blur: 0) so it inherits the shared gradient rim without a
-      // nested BackdropFilter inside the card's own blur.
-      child: GlassSurface(
-        radius: 999,
-        blur: 0,
-        strong: true,
-        pill: true,
-        compact: true,
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: g.textPrimary,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ===========================================================================
-// Animated route banner — colored gradient in BOTH modes, with a train icon
-// gliding along a dotted line once on appear.
-// ===========================================================================
-const BorderRadius _bannerRadius =
-    BorderRadius.vertical(top: Radius.circular(26));
-
-class _RouteBanner extends StatefulWidget {
-  const _RouteBanner({required this.train, required this.onTime});
-  final TrainSummary train;
-  final bool onTime;
-
-  @override
-  State<_RouteBanner> createState() => _RouteBannerState();
-}
-
-class _RouteBannerState extends State<_RouteBanner>
-    with SingleTickerProviderStateMixin {
-  // One-shot glide on appear (keeps the list light — no perpetual repaint).
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1500),
-  )..forward();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final g = context.glass;
-    final t = L10n.of(context);
-    final statusColor = AppColors.onTime;
-    // Null when the source never stated a running pattern. The pill is hidden
-    // entirely in that case — there is no l10n string for "unknown schedule", and
-    // borrowing an unrelated one would be worse than saying nothing.
-    final days = widget.train.daysLabel;
-    final String? statusText = days == null ? null : t.scheduledDays(days);
-    final platformText = t.platformTba;
-
-    return ClipRRect(
-      borderRadius: _bannerRadius,
-      child: BackdropFilter(
-        filter: glassFilter(18, g.isDark),
-        child: SizedBox(
-          height: 104,
-          child: Stack(
-            children: [
-              // Brand-tinted TRANSLUCENT glass (was a solid gradient): the
-              // blurred backdrop shows through so it reads as tinted glass.
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [
-                        g.bannerColors.first.withValues(alpha: 0.60),
-                        g.bannerColors.last.withValues(alpha: 0.52),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              // Bottom inner shadow — glass thickness at the banner base.
-              glassBottomInnerShadow(_bannerRadius, g.isDark),
-              // Tight, bright specular streak on the top rim.
-              glassSpecular(_bannerRadius, g.isDark),
-              // Gradient rim light (bright top, faint bottom).
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: CustomPaint(
-                    painter: GlassRimPainter(
-                      borderRadius: _bannerRadius,
-                      dark: g.isDark,
-                    ),
-                  ),
-                ),
-              ),
-              Positioned.fill(
-                child: LayoutBuilder(
-                builder: (context, c) {
-                  const padL = 26.0, padR = 26.0;
-                  final y = c.maxHeight * 0.52;
-                  return AnimatedBuilder(
-                    animation: _c,
-                    builder: (context, _) {
-                      final p = Curves.easeInOut.transform(_c.value);
-                      final x = lerpDouble(padL, c.maxWidth - padR, p * 0.72)!;
-                      return Stack(
-                        children: [
-                          CustomPaint(
-                            size: Size(c.maxWidth, c.maxHeight),
-                            painter: _RoutePainter(padL: padL, padR: padR, y: y),
-                          ),
-                          Positioned(
-                            left: x - 13,
-                            top: y - 13,
-                            child: Container(
-                              width: 26,
-                              height: 26,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.3),
-                                    blurRadius: 8,
-                                  ),
-                                ],
-                              ),
-                              child: const Icon(Icons.train_rounded,
-                                  size: 15, color: GlassTheme.accentIndigo),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  );
-                },
-              ),
-            ),
-            Positioned(
-              top: 12,
-              left: 12,
-              child: _bannerPill(
-                child: Text(
-                  widget.train.type.toUpperCase(),
-                  style: const TextStyle(
-                    color: GlassTheme.onBanner,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.6,
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 12,
-              right: 12,
-              child: _bannerPill(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (statusText != null) ...[
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                            color: statusColor, shape: BoxShape.circle),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        statusText,
-                        style: const TextStyle(
-                          color: GlassTheme.onBanner,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: 12,
-              left: 12,
-              child: _bannerPill(
-                child: Text(
-                  platformText,
-                  style: const TextStyle(
-                    color: GlassTheme.onBanner,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-      ),
-    );
-  }
-
-  // Frosted translucent pill sitting on the banner's glass (the banner's
-  // BackdropFilter shows through the low-opacity fill), so it reads as glass,
-  // not solid paint. Text stays white → a dark-tinted glass chip for contrast.
-  Widget _bannerPill({required Widget child}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.22),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.34)),
-      ),
-      child: child,
-    );
-  }
-}
-
-class _RoutePainter extends CustomPainter {
-  _RoutePainter({required this.padL, required this.padR, required this.y});
-  final double padL;
-  final double padR;
-  final double y;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final end = size.width - padR;
-
-    final line = Paint()
-      ..color = Colors.white.withValues(alpha: 0.55)
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.round;
-    const dash = 6.0, gap = 6.0;
-    double x = padL;
-    while (x < end) {
-      canvas.drawLine(Offset(x, y), Offset((x + dash).clamp(padL, end), y), line);
-      x += dash + gap;
-    }
-
-    canvas.drawCircle(Offset(padL, y), 5, Paint()..color = Colors.white);
-    canvas.drawCircle(
-        Offset(end, y), 5, Paint()..color = const Color(0xFFB9C6FF));
-  }
-
-  @override
-  bool shouldRepaint(_RoutePainter old) =>
-      old.padL != padL || old.padR != padR || old.y != y;
 }
 
 class _TrackIconPainter extends CustomPainter {
@@ -2471,6 +2300,78 @@ class _ProfileIconPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ProfileIconPainter oldDelegate) => oldDelegate.color != color;
+}
+
+/// The Games dock icon: a game controller.
+///
+/// SAME LANGUAGE AS ITS THREE NEIGHBOURS, deliberately — 1.8 stroke width, round
+/// caps, and one filled accent so it does not read as a pure outline next to
+/// [_ProfileIconPainter]'s filled head. Drawn rather than taken from Material,
+/// which is the whole reason the other three exist.
+///
+/// A controller, not a die or a grid: the body is HORIZONTAL, which is what keeps
+/// it distinct at 20x20 from [_PnrIconPainter]'s upright ticket rectangle. Two
+/// outline rounded rectangles side by side would be a coin flip at this size.
+class _GamesIconPainter extends CustomPainter {
+  final Color color;
+  _GamesIconPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final strokePaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round;
+
+    // Controller body: a wide, softly rounded slab across the middle.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(1, size.height * 0.28, size.width - 2, size.height * 0.44),
+        const Radius.circular(4),
+      ),
+      strokePaint,
+    );
+
+    // D-pad, left. Two short crossed strokes rather than a plus glyph, so the
+    // round caps read at this size.
+    final padCentre = Offset(size.width * 0.31, size.height * 0.5);
+    final arm = size.width * 0.10;
+    final padPaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(padCentre.dx - arm, padCentre.dy),
+      Offset(padCentre.dx + arm, padCentre.dy),
+      padPaint,
+    );
+    canvas.drawLine(
+      Offset(padCentre.dx, padCentre.dy - arm),
+      Offset(padCentre.dx, padCentre.dy + arm),
+      padPaint,
+    );
+
+    // Two action buttons, right, filled and offset diagonally.
+    final fillPaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(
+      Offset(size.width * 0.64, size.height * 0.41),
+      1.3,
+      fillPaint,
+    );
+    canvas.drawCircle(
+      Offset(size.width * 0.78, size.height * 0.59),
+      1.3,
+      fillPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _GamesIconPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 

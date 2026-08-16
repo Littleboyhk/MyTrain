@@ -19,6 +19,8 @@ import 'railkit_service.dart';
 import 'railradar_mappers.dart';
 import 'railradar_service.dart';
 import 'recent_trains_service.dart';
+import 'remote_train_names.dart';
+import 'train_name_catalog.dart';
 
 /// Identifies which train's tracking screen this state belongs to.
 ///
@@ -117,6 +119,18 @@ class TrackingController extends Notifier<TrackingState> {
 
   Timer? _poll;
 
+  /// Which source supplied [Journey.trainName] for the route now loaded.
+  ///
+  /// RECORDED, NOT INFERRED. The recent-trains write-back needs a provenance tag,
+  /// and the two route paths produce names of different quality: RailRadar's is
+  /// the current full name, while RailKit's `getTrainInfo` has already been
+  /// through [resolveTrainName] and so is a name learned from the shared table,
+  /// the bundled catalog's, or the operator's abbreviation. Comparing strings
+  /// afterwards to work out which one happened would be guessing at something the
+  /// code already knows, so each path states it. Stays
+  /// [TrainNameSource.unverified] until a route loads.
+  TrainNameSource _routeNameSource = TrainNameSource.unverified;
+
   /// Live status refresh cadence (optimized 30s polling for Enterprise tier).
   static const Duration _livePoll = Duration(seconds: 30);
 
@@ -183,6 +197,9 @@ class TrackingController extends Notifier<TrackingState> {
       }
       final passThrough =
           journey.stations.where((s) => s.isPassThrough).length;
+      // RailRadar names the train itself, and that name is taken verbatim by
+      // journeyFromRailRadarRoute — the top tier.
+      _routeNameSource = TrainNameSource.railradar;
       debugPrint('[Tracking] RailRadar route for $number: '
           '${journey.stations.length} entries '
           '(${journey.stations.length - passThrough} halts, '
@@ -235,6 +252,18 @@ class TrackingController extends Notifier<TrackingState> {
     try {
       final res = await _railkit.trainInfo(number);
       journey = journeyFromRailkitTrainInfo(res.data);
+      // journeyFromRailkitTrainInfo runs the name through resolveTrainName, so
+      // what came back is whichever tier answered first: a name learned from the
+      // shared table, else the bundled catalog's, else the operator's
+      // abbreviation. Ask the tiers the same question IN THE SAME ORDER to record
+      // which of the three it was — understating it would let a 2016 catalog name
+      // overwrite a current one in the recent list, since the write-back below
+      // trusts this tag to enforce the ranking.
+      _routeNameSource = RemoteTrainNames.lookup(number) != null
+          ? TrainNameSource.remote
+          : TrainNameCatalog.lookup(number) != null
+              ? TrainNameSource.catalog
+              : TrainNameSource.railkit;
     } on RailKitException catch (e) {
       // Log the underlying cause at the failure site — the user-facing text is
       // deliberately short, so without this the real reason (e.g. function not
@@ -446,48 +475,66 @@ class TrackingController extends Notifier<TrackingState> {
       }
     }
 
-    // THE OPERATOR'S NAME WINS OVER THE ROUTE PROVIDER'S.
+    // THE READABLE NAME WINS OVER THE OPERATOR'S ABBREVIATION.
     //
-    // Two providers, two names for one train. The route — and therefore
-    // [Journey.trainName] — normally comes from RailRadar, which names 16525
-    // "KSR Bengaluru Express" after where it ends up. RailKit calls it
-    // `CAPE SBC EXPRESS` in `trackTrain`, `getAvailability` AND
-    // `searchTrainBetweenStations` alike, which is the form on the ticket and on
-    // the platform board, so the same train was reading differently depending on
-    // which screen you were looking at.
+    // REVERSED FROM THE PREVIOUS RULE, WHICH THIS COMMENT KEEPS ON PURPOSE. This
+    // block used to overwrite the route provider's name with RailKit's
+    // `trackTrain` value, on the ground that `CAPE SBC EXPRESS` is what a ticket
+    // prints and a platform board shows. That is still true, and it is still the
+    // wrong thing to display: the field is 16 characters and truncates mid-word
+    // (`RAJDHANI EXPRES`, `BRINDAVAN SF EX`), and the abbreviations were reported
+    // as unreadable across every screen. The ticket argument lost to the
+    // legibility one.
     //
-    // Applied to the journey rather than at each widget on purpose: the tracking
-    // header, the coach screen, the chat sheet and the SOS sheet all read
-    // `journey.trainName`, so one assignment fixes every one of them and there is
-    // no per-screen precedence rule to get wrong later.
+    // So the name already on the journey stands. It is the best available by
+    // construction — RailRadar's current full name ("KSR Bengaluru Express" for
+    // 16525, "Mangaluru Central Mail" for 12601, both verified against captured
+    // payloads), or else the bundled catalog's, or else the abbreviation as a
+    // floor. RailKit's `trackTrain` name is now used for ONE thing: naming a
+    // train whose route arrived with no name at all, where an abbreviation beats
+    // `Train 16525`.
     //
-    // RailRadar's name still shows until the first poll lands, and stays if
-    // RailKit is unavailable, out of quota, or answers schedule-only — a name is
-    // better than no name, and this is the only place that decides.
-    final liveName = live?.trainName;
-    if (liveName != null && liveName != journey.trainName) {
-      debugPrint('[Tracking] ${arg.trainNumber} named "$liveName" by RailKit; '
-          'route provider said "${journey.trainName}"');
+    // Still applied to the journey rather than at each widget, for the original
+    // reason: the tracking header, the coach screen, the chat sheet and the SOS
+    // sheet all read `journey.trainName`, so one assignment settles all of them
+    // and there is no per-screen precedence rule to get wrong later.
+    final liveName = live?.trainName?.trim();
+    final routeName = journey.trainName.trim();
+    var nameSource = _routeNameSource;
+    var resolvedName = routeName;
+
+    if (routeName.isEmpty && liveName != null && liveName.isNotEmpty) {
+      resolvedName = liveName;
+      nameSource = TrainNameSource.railkit;
+      debugPrint('[Tracking] ${arg.trainNumber} had no route name; using '
+          'RailKit\'s "$liveName"');
       journey = Journey(
         trainNumber: journey.trainNumber,
-        trainName: liveName,
+        trainName: resolvedName,
         stations: journey.stations,
         coachPosition: journey.coachPosition,
       );
+    } else if (liveName != null && liveName != routeName) {
+      // Kept as a log line rather than an assignment. The two providers
+      // disagreeing is normal and expected; it is only worth seeing.
+      debugPrint('[Tracking] ${arg.trainNumber} keeping "$routeName" '
+          '(${nameSource.name}); RailKit calls it "$liveName"');
     }
 
     // AND WRITE IT BACK TO THE RECENT LIST, which is a stored snapshot that
     // nothing else ever corrects. Its cards render from whatever name was current
-    // when the train was opened, so a wrong one survives every later launch — the
-    // reported "16525 KSR Bengaluru Express" was exactly that. This is the one
-    // moment the app holds a name it knows to be the operator's, so it is also
-    // the only honest moment to fix the stored copy. Free: no request of its own,
-    // and a no-op when the train was never added.
-    if (liveName != null) {
+    // when the train was opened, so a wrong one survives every later launch. This
+    // is the one moment the app holds a name whose provenance it knows, so it is
+    // also the only honest moment to fix the stored copy. Free: no request of its
+    // own, and a no-op when the train was never added.
+    //
+    // [RecentTrainsNotifier.updateName] enforces the ranking, so a lower-ranked
+    // source arriving later cannot undo a better name already stored.
+    if (resolvedName.isNotEmpty && nameSource != TrainNameSource.unverified) {
       ref.read(recentTrainsProvider.notifier).updateName(
             arg.trainNumber,
-            liveName,
-            source: TrainNameSource.railkit,
+            resolvedName,
+            source: nameSource,
           );
     }
 

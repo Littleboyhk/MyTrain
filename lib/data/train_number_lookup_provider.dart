@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/train_summary.dart';
 import 'railradar_mappers.dart';
 import 'railradar_service.dart';
+import 'train_name_catalog.dart';
 import 'train_repository.dart';
 
 /// Resolves a 5-digit train number to a [TrainSummary] for the home screen's
@@ -33,6 +34,10 @@ final trainNumberLookupProvider =
   // Guard rather than trust the caller: a partial number must never reach the
   // network, and this provider is the last place that can enforce it.
   if (!isValidIRTrainNumber(number)) return null;
+
+  // Names come from the bundled catalog on every branch below; see the note in
+  // TrainRepository._fetchBetween for why this is awaited rather than assumed.
+  await TrainNameCatalog.tryLoad();
 
   // 1. Local catalog — instant and free.
   final local = trainRepository.resolveNumber(number);

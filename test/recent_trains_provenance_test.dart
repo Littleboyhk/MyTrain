@@ -1,16 +1,22 @@
 // The recent-trains snapshot, and what it is allowed to keep claiming.
 //
-// THE BUG THIS EXISTS FOR. A home-screen card read "16525 KSR Bengaluru Express"
-// long after RailKit, on three separate endpoints, had called that train
-// CAPE SBC EXPRESS. The list is a shared_preferences snapshot written when a train
-// is opened and never corrected, so whichever provider happened to name it that
-// day won permanently. Nothing re-resolved it, and re-resolving on load is not an
-// option: the route provider's budget is 50 requests per DAY and this list holds
-// six trains.
+// THE BUG THIS EXISTS FOR. A home-screen card kept whichever name happened to be
+// current when the train was opened, for as long as the entry sat in storage. The
+// list is a shared_preferences snapshot written on open and never corrected, so
+// one provider's string won permanently. Nothing re-resolved it, and re-resolving
+// on load is not an option: the route provider's budget is 50 requests per DAY and
+// this list holds six trains.
 //
-// So the correction is a write-back from the one moment the app already holds an
-// authoritative name — the `trackTrain` poll it runs every 30s anyway — plus a
-// provenance tag so the next tap on a search row cannot undo it.
+// So the correction is a write-back from the one moment the app already holds a
+// name whose provenance it knows — the route and status payloads it fetches
+// anyway — plus a provenance tag so a later, worse-sourced name cannot undo it.
+//
+// WHICH NAME COUNTS AS BETTER WAS REVERSED ONCE. `railkit` was the top rank,
+// because its string is what a ticket prints; the abbreviations were then reported
+// as unreadable and it became the FLOOR, below `catalog` and `railradar`. The
+// tests below therefore use `CAPE SBC EXPRESS` as the LOW-ranked name — it used to
+// be the high one. The mechanic under test is unchanged: upgrade only, never
+// silently replace.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_train/data/language_controller.dart'
@@ -200,6 +206,148 @@ void main() {
 
       final list = c.read(recentTrainsProvider);
       expect(list.map((t) => t.number), ['16525', '12951']);
+    });
+  });
+
+  group('the reversed ranking', () {
+    // The order is railradar > remote > catalog > railkit > unverified. These
+    // pin it directly, because the whole point of the reversal is which way this
+    // goes.
+    test('the order is readable-first', () {
+      expect(
+        TrainNameSource.railradar.outranks(TrainNameSource.catalog),
+        isTrue,
+      );
+      expect(TrainNameSource.catalog.outranks(TrainNameSource.railkit), isTrue);
+      expect(
+        TrainNameSource.railkit.outranks(TrainNameSource.unverified),
+        isTrue,
+      );
+      // And not the other way round — this is the assertion a re-reversal trips.
+      expect(TrainNameSource.railkit.outranks(TrainNameSource.catalog), isFalse);
+      expect(
+        TrainNameSource.railkit.outranks(TrainNameSource.railradar),
+        isFalse,
+      );
+    });
+
+    test('a name learned from the shared table sits between the two', () {
+      // `remote` is RailRadar's name arriving from the `train_names` table rather
+      // than from a payload fetched this minute: current, so above the 2016
+      // asset; a cache of unknown age, so below a live RailRadar fetch. Both
+      // halves matter — collapsing it into `catalog` would let the 2016 name
+      // overwrite a current one, and into `railradar` would let a 90-day-old
+      // name refuse a fresh correction.
+      expect(TrainNameSource.remote.outranks(TrainNameSource.catalog), isTrue);
+      expect(TrainNameSource.remote.outranks(TrainNameSource.railkit), isTrue);
+      expect(TrainNameSource.remote.outranks(TrainNameSource.railradar), isFalse);
+      expect(TrainNameSource.railradar.outranks(TrainNameSource.remote), isTrue);
+      expect(TrainNameSource.catalog.outranks(TrainNameSource.remote), isFalse);
+    });
+
+    test('inserting remote did not renumber what storage holds', () async {
+      // Provenance is persisted by NAME, not by index (see `_sourceFromMap`),
+      // which is what made adding a value in the middle of the enum a code change
+      // rather than a storage migration. A stored `catalog` tag must still read
+      // back as `catalog` now that `remote` sits above it.
+      final c = await container({
+        'recent_trains_v2':
+            '[{"number":"16525","name":"Island Express","nameSource":"catalog"}]',
+      });
+
+      expect(c.read(recentTrainsProvider.notifier).sourceFor('16525'),
+          TrainNameSource.catalog);
+    });
+
+    test('a learned name upgrades a stored catalog name, and RailRadar upgrades '
+        'that', () async {
+      final c = await container();
+      final notifier = c.read(recentTrainsProvider.notifier);
+      notifier.add(train('16525', 'Island Express'),
+          nameSource: TrainNameSource.catalog);
+
+      notifier.updateName('16525', 'Kanniyakumari - KSR Bengaluru Island Express',
+          source: TrainNameSource.remote);
+      expect(c.read(recentTrainsProvider).single.name,
+          'Kanniyakumari - KSR Bengaluru Island Express');
+      expect(notifier.sourceFor('16525'), TrainNameSource.remote);
+
+      // ...and the tier above it still gets through.
+      notifier.updateName('16525', 'KSR Bengaluru Express',
+          source: TrainNameSource.railradar);
+      expect(c.read(recentTrainsProvider).single.name, 'KSR Bengaluru Express');
+
+      // ...while the tiers below it do not.
+      notifier.updateName('16525', 'Island Express',
+          source: TrainNameSource.catalog);
+      expect(c.read(recentTrainsProvider).single.name, 'KSR Bengaluru Express');
+    });
+
+    test('the catalog upgrades a stored RailKit abbreviation', () async {
+      final c = await container();
+      final notifier = c.read(recentTrainsProvider.notifier);
+      notifier.add(train('16525', 'CAPE SBC EXPRESS'),
+          nameSource: TrainNameSource.railkit);
+
+      notifier.updateName('16525', 'Kanyakumari - Bengaluru Island Express',
+          source: TrainNameSource.catalog);
+
+      expect(c.read(recentTrainsProvider).single.name,
+          'Kanyakumari - Bengaluru Island Express');
+      expect(notifier.sourceFor('16525'), TrainNameSource.catalog);
+    });
+
+    test('RailKit cannot undo a name the catalog supplied', () async {
+      // THE REGRESSION GUARD FOR THE REVERSAL. This is the exact write the old
+      // code performed on every poll, and it must now be refused.
+      final c = await container();
+      final notifier = c.read(recentTrainsProvider.notifier);
+      notifier.add(train('16525', 'Kanyakumari - Bengaluru Island Express'),
+          nameSource: TrainNameSource.catalog);
+
+      notifier.updateName('16525', 'CAPE SBC EXPRESS',
+          source: TrainNameSource.railkit);
+
+      expect(c.read(recentTrainsProvider).single.name,
+          'Kanyakumari - Bengaluru Island Express');
+      expect(notifier.sourceFor('16525'), TrainNameSource.catalog);
+    });
+
+    test('RailRadar outranks the bundled catalog, being current', () async {
+      final c = await container();
+      final notifier = c.read(recentTrainsProvider.notifier);
+      notifier.add(train('16525', 'Kanyakumari - Bengaluru Island Express'),
+          nameSource: TrainNameSource.catalog);
+
+      notifier.updateName('16525', 'KSR Bengaluru Express',
+          source: TrainNameSource.railradar);
+
+      expect(c.read(recentTrainsProvider).single.name, 'KSR Bengaluru Express');
+      expect(notifier.sourceFor('16525'), TrainNameSource.railradar);
+    });
+
+    test('a stored railradar name survives a later catalog resolve', () async {
+      final c = await container();
+      final notifier = c.read(recentTrainsProvider.notifier);
+      notifier.add(train('16525', 'KSR Bengaluru Express'),
+          nameSource: TrainNameSource.railradar);
+
+      notifier.updateName('16525', 'Kanyakumari - Bengaluru Island Express',
+          source: TrainNameSource.catalog);
+
+      expect(c.read(recentTrainsProvider).single.name, 'KSR Bengaluru Express');
+    });
+
+    test('a v2 entry tagged with a source this build knows reads back', () async {
+      // `catalog` and `railradar` did not exist when v2 was written. An entry
+      // carrying one must round-trip rather than degrade to unverified.
+      final c = await container({
+        'recent_trains_v2': '[{"number":"16525","name":"KSR Bengaluru Express",'
+            '"nameSource":"railradar","fromCode":"KYJ","toCode":"SBC",'
+            '"type":"Express"}]',
+      });
+      expect(c.read(recentTrainsProvider.notifier).sourceFor('16525'),
+          TrainNameSource.railradar);
     });
   });
 }

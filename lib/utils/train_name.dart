@@ -43,7 +43,13 @@ const Map<String, String> kTrainNameAbbreviations = {
   'HUMSAFAR': 'Humsafar',
   'ANTYODAYA': 'Antyodaya',
   'TEJAS': 'Tejas',
-  'VANDE': 'Vande Bharat',
+  // ONE TOKEN EACH, DELIBERATELY. `VANDE` mapped to `Vande Bharat` while
+  // `BHARAT` mapped to nothing, so the real provider string `VANDE BHARAT EXP`
+  // expanded to "Vande Bharat BHARAT Express" — the second word survived
+  // untouched beside the pair that had already consumed it. Substitution here is
+  // per-token, so a multi-word expansion may not name a token that follows it.
+  'VANDE': 'Vande',
+  'BHARAT': 'Bharat',
   'INTERCITY': 'Intercity',
   'MAIL': 'Mail',
   'DD': 'Double Decker',
@@ -122,3 +128,53 @@ String? expandTrainName(String raw, {String? Function(String code)? station}) {
       ? null
       : joined;
 }
+
+/// Short conventional display name for train cards and search result lists.
+///
+/// Strips leading origin station prefixes from hyphenated city pairs
+/// ("Kanyakumari - Bengaluru Island Express" -> "Bengaluru Island Express",
+/// "Kochuveli - Mysuru Express" -> "Mysuru Express",
+/// "Thiruvananthapuram - Mumbai Cst Express" -> "Mumbai Cst Express",
+/// "Guruvayur - Ernakulam - Thiruvananthapuram Intercity Express" -> "Thiruvananthapuram Intercity Express").
+///
+/// Keeps pure named trains ("Amrita Express", "Gol Gumbaz Express", "Deccan Express",
+/// "KSR Bengaluru Express", "Island Express") unchanged.
+String shortTrainName(String name) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) return trimmed;
+
+  // Normalize multi-word phrases with hyphens so they aren't treated as station separators
+  var s = trimmed;
+  s = s.replaceAllMapped(
+    RegExp(r'\b(tri|bi|semi)\s*-\s*weekly\b', caseSensitive: false),
+    (m) => '${m.group(1)!}-Weekly',
+  );
+  s = s.replaceAllMapped(
+    RegExp(r'\bnon\s*-\s*stop\b', caseSensitive: false),
+    (_) => 'Non-Stop',
+  );
+  s = s.replaceAllMapped(
+    RegExp(r'\b(shan|shaan)\s*-\s*e\s*-\s*', caseSensitive: false),
+    (m) => '${m.group(1)!}-E-',
+  );
+  s = s.replaceAllMapped(
+    RegExp(r'\bvasco\s*-\s*da\s*-\s*gama\b', caseSensitive: false),
+    (_) => 'Vasco-Da-Gama',
+  );
+  s = s.replaceAllMapped(
+    RegExp(r'\bdehri\s*-\s*on\s*-\s*sone\b', caseSensitive: false),
+    (_) => 'Dehri-On-Sone',
+  );
+
+  // If there are station separators (" - " or " – "), take the destination segment (the last segment)
+  final segments = s.split(RegExp(r'\s+[\-\–]\s+'));
+  if (segments.length > 1) {
+    final destinationSegment = segments.last.trim();
+    if (destinationSegment.isNotEmpty) {
+      return destinationSegment;
+    }
+  }
+
+  return s;
+}
+

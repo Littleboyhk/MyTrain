@@ -4,9 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 
 import '../data/app_settings_controller.dart';
+import '../data/language_controller.dart' show sharedPreferencesProvider;
 import '../data/railkit_service.dart';
 import '../data/rapidapi_service.dart';
 import '../data/recent_trains_service.dart';
+import '../data/remote_train_names.dart';
+import '../data/train_name_catalog.dart';
 import '../data/train_repository.dart';
 import '../l10n/app_localizations.dart';
 import '../models/rail_station.dart';
@@ -86,6 +89,40 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
       widget.to,
       date: widget.date,
     );
+    _warmNamesWhenResultsArrive();
+  }
+
+  /// Asks the server for full names for the trains in this result list.
+  ///
+  /// NEVER BLOCKS THE LIST. `_future` is handed to the builder untouched and the
+  /// rows render with whatever names were known locally — the bundled asset, or the
+  /// provider's own string with its abbreviations expanded. This runs alongside,
+  /// and only when it comes back with something new does the list get re-labelled
+  /// in place. Offline, or with the function not deployed, it fails quietly and the
+  /// list is exactly what it would have been.
+  ///
+  /// One request for the whole list, and it cannot spend RailRadar quota — see
+  /// `supabase/functions/train-names/index.ts`.
+  Future<void> _warmNamesWhenResultsArrive() async {
+    final List<TrainSummary> rows;
+    try {
+      rows = await _future;
+    } catch (_) {
+      return; // the builder is already showing the error state
+    }
+    if (!mounted || rows.isEmpty) return;
+
+    final learned = await RemoteTrainNames.warm(
+      rows.map((r) => r.number),
+      prefs: ref.read(sharedPreferencesProvider),
+    );
+    if (!mounted || learned.isEmpty) return;
+
+    // Re-label in place rather than re-fetching: the names are the only thing
+    // that changed, and a second search would cost a real request.
+    setState(() {
+      _future = Future.value([for (final row in rows) withResolvedName(row)]);
+    });
   }
 
   /// The date the filter resolves to, or null for "All Dates".

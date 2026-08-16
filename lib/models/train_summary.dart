@@ -1,3 +1,5 @@
+import '../utils/train_name.dart';
+
 /// A summary of a train service, used in search results and passed into the
 /// live tracking screen as the train's identity.
 class TrainSummary {
@@ -76,4 +78,8 @@ class TrainSummary {
     if (weekday < DateTime.monday || weekday > DateTime.sunday) return null;
     return m[weekday - 1] == '1'; // mask is Monday-first
   }
+
+  /// The short display name for result cards and lists, stripping any
+  /// long-form origin prefix (e.g. "Bengaluru Island Express", "Mysuru Express").
+  String get displayName => shortTrainName(name);
 }

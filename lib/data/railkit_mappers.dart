@@ -40,6 +40,7 @@ import '../models/fare_info.dart';
 import '../models/train_history_entry.dart';
 import '../models/cancelled_train.dart';
 import '../utils/train_type_helper.dart';
+import 'train_name_catalog.dart';
 import 'train_repository.dart';
 
 // Small null-safe helper: first non-empty value among candidate keys.
@@ -143,8 +144,15 @@ List<TrainSummary> trainsFromRailkitSearch(
       final number =
           isValidIRTrainNumber(rawNumber) ? rawNumber : rawNumber.trim();
 
-      final name = _s(_first(t, ['train_name', 'trainName']), 'Train $number');
-
+      // THE RESULTS LIST IS THE REASON THE CATALOG EXISTS. RailKit's own value
+      // here is the 16-character operator field — `CAPE SBC EXPRESS`,
+      // `QLN UBL SPL` — and this is the one screen that shows fifteen of them at
+      // once with no per-train request to spend on a better name. `type` is
+      // still inferred from the PROVIDER's string, because that is where the
+      // service words (`SF`, `GR`, `SPL`) reliably live.
+      final providerName =
+          _s(_first(t, ['train_name', 'trainName']), 'Train $number');
+      final name = resolveTrainName(number, providerName);
       out.add(TrainSummary(
         number: number,
         name: name,
@@ -164,7 +172,7 @@ List<TrainSummary> trainsFromRailkitSearch(
           _s(_first(t, ['to_time'])),
         ),
         daysLabel: _daysLabel(_s(_first(t, ['running_days']))),
-        type: _inferType(name, _s(_first(t, ['type', 'train_type']))),
+        type: _inferType(providerName, _s(_first(t, ['type', 'train_type']))),
         runningDaysMask: _runningMask(_s(_first(t, ['running_days']))),
       ));
     }
@@ -196,8 +204,11 @@ Journey? journeyFromRailkitTrainInfo(dynamic data) {
     if (routeRaw is! List || routeRaw.isEmpty) return null;
 
     final number = _s(_first(info, ['train_no', 'trainNo']));
-    final name = _s(_first(info, ['train_name', 'trainName']),
+    final providerName = _s(_first(info, ['train_name', 'trainName']),
         number.isEmpty ? 'Train' : 'Train $number');
+    // Same tiering as the search rows, so a train opened by number and the same
+    // train opened from a results row cannot end up with different names.
+    final name = resolveTrainName(number, providerName);
 
     // Anchor times to today so the timeline can render clock values. `day`
     // (1-based) rolls the date forward for multi-day runs.
@@ -867,9 +878,12 @@ PnrResult? pnrFromRailkit(dynamic data, String pnr) {
         ['number', 'train_no', 'train_number', 'trainNumber', 'trainNo']));
     if (rawNumber.isEmpty) return null;
 
-    final name =
+    final providerName =
         _s(_firstIn([train, m], ['name', 'train_name', 'trainName']),
             'Train $rawNumber');
+    // A saved PNR is read long after it was fetched, so it benefits from the
+    // catalog exactly as much as a live search row does.
+    final name = resolveTrainName(rawNumber, providerName);
     // Kept as refs, because each may be a bare code OR a `{code, name}` object —
     // and when it is the object, the NAME was being thrown away and the code
     // written into both fields, so the card read "YPR / YPR" instead of
@@ -962,7 +976,7 @@ PnrResult? pnrFromRailkit(dynamic data, String pnr) {
         // derive because it is pure arithmetic on two values we were given —
         // unlike a train name, which cannot be computed from anything.
         duration: _durationBetween(departureRaw, arrivalRaw),
-        type: _inferType(name),
+        type: _inferType(providerName),
       ),
       journeyDate: _parseDateOrNull(departureRaw),
       travelClass: travelClass.isEmpty || travelClass == '—' ? null : travelClass,
@@ -1103,7 +1117,7 @@ SeatAvailability? availabilityFromRailkit(
 
     return SeatAvailability(
       trainNumber: _s(train['trainNo']),
-      trainName: _s(train['trainName']),
+      trainName: resolveTrainName(_s(train['trainNo']), _s(train['trainName'])),
       // The caller's codes win; see the note above.
       fromCode: from,
       toCode: to,
@@ -1133,10 +1147,12 @@ List<StationBoardEntry> stationBoardFromRailkit(dynamic data) {
         if (raw is Map) {
           final m = raw.cast<String, dynamic>();
           final delayMins = int.tryParse(_s(m['delay'] ?? m['delayMinutes'] ?? '0')) ?? 0;
+          final boardNumber = _s(m['trainNumber'] ?? m['train_number'] ?? m['trainNo']);
           entries.add(
             StationBoardEntry(
-              trainNumber: _s(m['trainNumber'] ?? m['train_number'] ?? m['trainNo']),
-              trainName: _s(m['trainName'] ?? m['train_name'] ?? 'Train'),
+              trainNumber: boardNumber,
+              trainName: resolveTrainName(boardNumber,
+                  _s(m['trainName'] ?? m['train_name'] ?? 'Train')),
               origin: _s(m['origin'] ?? m['from'] ?? ''),
               destination: _s(m['destination'] ?? m['to'] ?? ''),
               scheduledTime: _s(m['scheduledTime'] ?? m['std'] ?? m['sta'] ?? ''),
@@ -1251,10 +1267,13 @@ List<CancelledTrain> cancelledTrainsFromRailkit(dynamic data) {
       for (final raw in node) {
         if (raw is Map) {
           final m = raw.cast<String, dynamic>();
+          final cancelledNumber =
+              _s(m['trainNumber'] ?? m['train_number'] ?? m['trainNo']);
           result.add(
             CancelledTrain(
-              trainNumber: _s(m['trainNumber'] ?? m['train_number'] ?? m['trainNo']),
-              trainName: _s(m['trainName'] ?? m['train_name'] ?? 'Train'),
+              trainNumber: cancelledNumber,
+              trainName: resolveTrainName(cancelledNumber,
+                  _s(m['trainName'] ?? m['train_name'] ?? 'Train')),
               origin: _s(m['origin'] ?? m['from'] ?? ''),
               destination: _s(m['destination'] ?? m['to'] ?? ''),
               cancellationType: _s(m['cancellationType'] ?? m['type'] ?? 'FULL'),

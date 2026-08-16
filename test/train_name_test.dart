@@ -101,4 +101,72 @@ void main() {
       expect(expandTrainName('ypr tvcn gr exp'), contains('Garib Rath'));
     });
   });
+
+  group('shortTrainName for fallback card display', () {
+    test('strips origin prefix on single-hyphen city pairs', () {
+      expect(
+        shortTrainName('Kochuveli - Mysuru Express'),
+        'Mysuru Express',
+      );
+      expect(
+        shortTrainName('Thiruvananthapuram - Mumbai Cst Express'),
+        'Mumbai Cst Express',
+      );
+      expect(
+        shortTrainName('Kanyakumari - Bengaluru Island Express'),
+        'Bengaluru Island Express',
+      );
+      expect(
+        shortTrainName('Chennai Central - Kollam Superfast Special'),
+        'Kollam Superfast Special',
+      );
+      expect(
+        shortTrainName('Ahmedabad - Kolhapur Express'),
+        'Kolhapur Express',
+      );
+    });
+
+    test('takes the final destination segment on multi-hyphen routes', () {
+      expect(
+        shortTrainName(
+            'Guruvayur - Ernakulam - Thiruvananthapuram Intercity Express'),
+        'Thiruvananthapuram Intercity Express',
+      );
+      expect(
+        shortTrainName('Baramati - Daund - Pune Passenger'),
+        'Pune Passenger',
+      );
+    });
+
+    test('preserves hyphenated descriptor words in destination or brand', () {
+      expect(
+        shortTrainName('Ranchi - Bhagalpur Tri - Weekly Express'),
+        'Bhagalpur Tri-Weekly Express',
+      );
+      expect(
+        shortTrainName('Vasco - Da - Gama - Howrah Amaravati Express'),
+        'Howrah Amaravati Express',
+      );
+      expect(
+        shortTrainName('Shan - E - Punjab Express'),
+        'Shan-E-Punjab Express',
+      );
+      expect(
+        shortTrainName('Shaan - E - Bhopal Express'),
+        'Shaan-E-Bhopal Express',
+      );
+    });
+
+    test('leaves pure named and single-destination trains untouched', () {
+      expect(shortTrainName('Amrita Express'), 'Amrita Express');
+      expect(shortTrainName('Gol Gumbaz Express'), 'Gol Gumbaz Express');
+      expect(shortTrainName('Deccan Express'), 'Deccan Express');
+      expect(shortTrainName('KSR Bengaluru Express'), 'KSR Bengaluru Express');
+      expect(shortTrainName('Island Express'), 'Island Express');
+      expect(shortTrainName('Train 16525'), 'Train 16525');
+      expect(shortTrainName(''), '');
+      expect(shortTrainName('   '), '');
+    });
+  });
 }
+

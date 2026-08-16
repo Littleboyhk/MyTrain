@@ -249,8 +249,6 @@ class TrainResultCard extends StatelessWidget {
               stationCode: boardingCode,
               autoFetch: autoFetchPlatform,
             ),
-            const SizedBox(width: 8),
-            resultChip(g, L10n.of(context).liveGps),
           ],
         ),
       ],
@@ -260,7 +258,7 @@ class TrainResultCard extends StatelessWidget {
   // ---------------------------------------------------------------------------
 
   Widget _name(GlassTheme g, ResultCardStyle style) => Text(
-        train.name,
+        train.displayName,
         maxLines: style.nameMaxLines,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(

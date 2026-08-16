@@ -24,6 +24,217 @@ class L10nOr extends L10n {
   String get navProfile => 'ପ୍ରୋଫାଇଲ୍';
 
   @override
+  String get navGames => 'Games';
+
+  @override
+  String get gamesTitle => 'Offline Games';
+
+  @override
+  String get gamesSubtitle =>
+      'No signal needed — play anywhere on your journey';
+
+  @override
+  String get gamesSectionPlay => 'PLAY';
+
+  @override
+  String get gamesSectionRecords => 'YOUR RECORDS';
+
+  @override
+  String get game2048Name => '2048';
+
+  @override
+  String get game2048Tagline => 'Swipe to merge tiles';
+
+  @override
+  String get ticTacToeName => 'Tic-Tac-Toe';
+
+  @override
+  String get ticTacToeTagline => 'Beat the unbeatable AI';
+
+  @override
+  String get ludoName => 'Ludo';
+
+  @override
+  String get ludoTagline => 'Race four pieces home';
+
+  @override
+  String get ludoStart => 'Start Game';
+
+  @override
+  String get ludoSetupTitle => 'Ludo';
+
+  @override
+  String get ludoSetupBody =>
+      'You play red and roll first. Get all four pieces home before the bot does.';
+
+  @override
+  String get ludoOpponents => 'OPPONENTS';
+
+  @override
+  String get ludoOneBot => '1 bot';
+
+  @override
+  String get ludoDifficulty => 'DIFFICULTY';
+
+  @override
+  String get ludoCasual => 'Casual';
+
+  @override
+  String get ludoSharp => 'Sharp';
+
+  @override
+  String get ludoYourTurn => 'Your turn — roll';
+
+  @override
+  String get ludoTapPiece => 'Tap a piece to move it';
+
+  @override
+  String get ludoRolling => 'Rolling…';
+
+  @override
+  String get ludoMoving => 'Moving…';
+
+  @override
+  String ludoBotTurn(String seat) {
+    return '$seat is thinking…';
+  }
+
+  @override
+  String get ludoNoMove => 'No legal move — turn passes';
+
+  @override
+  String get ludoThreeSixes => 'Three sixes — turn forfeited';
+
+  @override
+  String get ludoCaptured => 'Captured!';
+
+  @override
+  String get ludoYouWin => 'You win!';
+
+  @override
+  String ludoYouLose(String seat) {
+    return '$seat got home first';
+  }
+
+  @override
+  String get ludoRecordWins => 'WINS';
+
+  @override
+  String get ludoRecordPlayed => 'PLAYED';
+
+  @override
+  String get ludoSeatRed => 'Red';
+
+  @override
+  String get ludoSeatGreen => 'Green';
+
+  @override
+  String get ludoSeatYellow => 'Yellow';
+
+  @override
+  String get ludoSeatBlue => 'Blue';
+
+  @override
+  String ludoHomeCount(int count) {
+    return '$count home';
+  }
+
+  @override
+  String get gamesBestScore => 'BEST';
+
+  @override
+  String get gamesScore => 'SCORE';
+
+  @override
+  String get gamesHighestTile => 'BEST TILE';
+
+  @override
+  String get gamesNewGame => 'New Game';
+
+  @override
+  String get gamesTryAgain => 'Try Again';
+
+  @override
+  String get gamesPlayAgain => 'Play Again';
+
+  @override
+  String get gamesUndo => 'Undo';
+
+  @override
+  String get games2048Won => 'You reached 2048!';
+
+  @override
+  String get games2048KeepGoing => 'Keep Going';
+
+  @override
+  String get games2048GameOver => 'No moves left';
+
+  @override
+  String get games2048Hint => 'Swipe to move all tiles. Same numbers merge.';
+
+  @override
+  String get ticTacToeVsAi => 'vs AI';
+
+  @override
+  String get ticTacToeTwoPlayer => '2 Players';
+
+  @override
+  String get ticTacToeYourTurn => 'Your turn';
+
+  @override
+  String get ticTacToeAiTurn => 'AI thinking…';
+
+  @override
+  String ticTacToePlayerTurn(String mark) {
+    return '$mark to play';
+  }
+
+  @override
+  String get ticTacToeYouWin => 'You win!';
+
+  @override
+  String get ticTacToeYouLose => 'AI wins';
+
+  @override
+  String get ticTacToeDraw => 'Draw';
+
+  @override
+  String ticTacToeMarkWins(String mark) {
+    return '$mark wins!';
+  }
+
+  @override
+  String get ticTacToeRecordWins => 'Won';
+
+  @override
+  String get ticTacToeRecordLosses => 'Lost';
+
+  @override
+  String get ticTacToeRecordDraws => 'Drawn';
+
+  @override
+  String get ticTacToeAiNote => 'Only games against the AI are counted.';
+
+  @override
+  String get gamesResetRecords => 'Reset records';
+
+  @override
+  String get gamesResetConfirmTitle => 'Reset game records?';
+
+  @override
+  String get gamesResetConfirmBody =>
+      'Your best score and win record will be cleared. This cannot be undone.';
+
+  @override
+  String get gamesResetConfirmAction => 'Reset';
+
+  @override
+  String get gamesCancel => 'Cancel';
+
+  @override
+  String get gamesNoRecordsYet => 'No games played yet';
+
+  @override
   String get heroTitle => 'ଆପଣଙ୍କ ପରବର୍ତ୍ତୀ ଯାତ୍ରା ଟ୍ରାକ୍ କରନ୍ତୁ';
 
   @override

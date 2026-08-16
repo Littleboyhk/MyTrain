@@ -8,6 +8,7 @@
 // Plain REST + fetch — no SDK. Quota is 50 requests per DAY (resets daily),
 // so route responses are cached 24h and every real call is counted.
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { trainNameFromPayload } from "./train_names.ts";
 
 const BASE_URL = "https://api.railradar.in/v1";
 
@@ -57,6 +58,16 @@ export const RAILRADAR_WARN_AT = 45;
 
 /// 24h — route/schedule data is static.
 export const ROUTE_TTL_SECONDS = 24 * 60 * 60;
+
+/// 90 days — how long a learned train NAME is served for.
+///
+/// Names effectively never change, so this bound is not about staleness. It keeps
+/// the store in the same category as the response cache above — bounded,
+/// self-clearing, ordinary API caching — rather than becoming an indefinite
+/// redistribution of a commercial provider's data. Every write refreshes it, so a
+/// train anyone tracks stays named and only abandoned ones fall out.
+/// See `supabase/migrations/0009_train_names.sql`.
+export const TRAIN_NAME_TTL_SECONDS = 90 * 24 * 60 * 60;
 
 export interface RailRadarUsage {
   day: string;
@@ -133,8 +144,54 @@ export async function fetchTrainRoute(trainNumber: string): Promise<unknown> {
   return unwrap(body, res.status);
 }
 
-async function readCount(db: SupabaseClient, day: string): Promise<number> {
-  const { data, error } = await db
+/// Stores the train name carried by a `route_detail` payload.
+///
+/// NEVER THROWS AND NEVER BLOCKS THE CALLER'S RESULT. A failure here means the
+/// app falls back to its bundled name asset, which is a cosmetic regression on one
+/// label — losing the route response the caller asked for would not be. So every
+/// problem is logged and swallowed, including the table being absent, which is
+/// what a deploy that has not yet run migration 0009 looks like.
+///
+/// Shape: `{ train: { number, name, ... }, route: [...] }`. Anything else — a
+/// different method's payload, a partial body — is silently ignored, because this
+/// is called for every cached method and only route detail carries a name. That
+/// judgement is [trainNameFromPayload] in `_shared/train_names.ts`, where it is
+/// unit-tested; only the write itself is here.
+async function rememberTrainName(
+  db: SupabaseClient,
+  payload: unknown,
+): Promise<void> {
+  try {
+    const train = trainNameFromPayload(payload);
+    if (train === null) return;
+
+    const now = new Date();
+    const { error } = await db.from("train_names").upsert({
+      train_number: train.number,
+      name: train.name,
+      source: "railradar",
+      updated_at: now.toISOString(),
+      // REFRESHED ON EVERY WRITE, which is what makes the 90-day bound cheap:
+      // an actively tracked train keeps being renewed and never expires.
+      expires_at: new Date(now.getTime() + TRAIN_NAME_TTL_SECONDS * 1000)
+        .toISOString(),
+    });
+    if (error) {
+      if (isMissingTable(error)) {
+        console.warn(
+          "[railradar] train_names table missing — apply " +
+            "supabase/migrations/0009_train_names.sql to enable name caching",
+        );
+        return;
+      }
+      console.error("[railradar] train name write failed:", error.message);
+    }
+  } catch (err) {
+    console.error("[railradar] train name write threw:", String(err));
+  }
+}
+
+async function readCount(db: SupabaseClient, day: string): Promise<number> {  const { data, error } = await db
     .from("railradar_usage")
     .select("call_count")
     .eq("day", day)
@@ -233,6 +290,17 @@ export async function cachedCall<T>(opts: {
       upsertErr.message,
     );
   }
+
+  // 4b) Learn the train's NAME from the same payload.
+  //
+  // FREE, AND SEPARATE FROM THE ROUTE CACHE ON PURPOSE. The name is already in
+  // the body above, so this spends no request. It is stored apart from
+  // `railradar_cache` because the two have different useful lifetimes: the route
+  // response expires in 24h, while the name it contains is worth keeping for 90
+  // days (see TRAIN_NAME_TTL_SECONDS). Discarding the name with the route is what
+  // left search results showing the operator's 16-character abbreviation.
+  await rememberTrainName(db, result);
+
   const { data: newCount, error: rpcErr } = await db.rpc(
     "railradar_increment_usage",
     { p_day: day },

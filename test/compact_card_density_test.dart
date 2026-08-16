@@ -250,8 +250,8 @@ void main() {
     });
   });
 
-  group('2. the platform and live-GPS chips', () {
-    testWidgets('are absent in compact mode', (tester) async {
+  group('2. the platform chip row', () {
+    testWidgets('is absent in compact mode', (tester) async {
       await pumpCard(tester, compact: true);
 
       expect(find.byType(PlatformChip), findsNothing);
@@ -259,14 +259,14 @@ void main() {
       expect(find.textContaining('Platform'), findsNothing);
     });
 
-    testWidgets('are present in the default layout', (tester) async {
+    testWidgets('is present in the default layout', (tester) async {
       await pumpCard(tester, compact: false);
 
       expect(find.byType(PlatformChip), findsOneWidget);
-      expect(find.text('Live GPS'), findsOneWidget);
+      expect(find.text('Live GPS'), findsNothing);
     });
 
-    testWidgets('the platform lookup is still wired, just not rendered',
+    testWidgets('the platform lookup is still wired, just not rendered in compact mode',
         (tester) async {
       // The requirement is "relocate or conditionally hide, do not remove from
       // the data flow". PlatformChip and its provider are untouched; compact
@@ -386,8 +386,7 @@ void main() {
 
       // The three survivors.
       expect(find.text('06:04'), findsOneWidget);
-      expect(find.text('Mumbai Central - New Delhi Rajdhani Express'),
-          findsOneWidget);
+      expect(find.text(train().displayName), findsOneWidget);
       expect(find.byType(RunningDaysRow), findsOneWidget);
 
       // Everything that used to occupy a row of its own.

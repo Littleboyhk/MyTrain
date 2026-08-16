@@ -1,9 +1,19 @@
 // Which provider gets to name the train.
 //
-// THE BUG THIS EXISTS FOR. Reported as a results-style card reading
-// "16525 KSR Bengaluru Express" when every ticket, board and RailKit endpoint
-// calls that train CAPE SBC EXPRESS. Two providers name the same train
-// differently and the app was showing whichever one happened to load the route:
+// THE TWO REPORTS THIS FILE HAS SERVED, IN ORDER. Both are kept because the
+// second one reverses the first, and a reader needs to know that was a decision
+// rather than a slip.
+//
+//  1. A results-style card read "16525 KSR Bengaluru Express" when every ticket,
+//     board and RailKit endpoint calls that train CAPE SBC EXPRESS. Fixed by
+//     making RailKit's name win.
+//  2. The abbreviations were then reported as unreadable across the app —
+//     `TVCN SMVB SPL`, `QLN UBL SPL`, and RailKit's field truncating mid-word at
+//     16 characters (`RAJDHANI EXPRES`). Fixed by making the READABLE name win,
+//     which is what the code and the assertions below now do.
+//
+// Two providers name the same train differently and the app was originally
+// showing whichever one happened to load the route:
 //
 //   RailRadar  train-route-detail  data.train.name = "KSR Bengaluru Express"
 //   RailKit    trackTrain          data.trainName  = "CAPE SBC EXPRESS"
@@ -11,13 +21,12 @@
 //   RailKit    searchTrains        data[].train_name    = "CAPE SBC EXPRESS"
 //
 // All four verified against captured payloads. RailRadar supplies the route (and
-// the coach sequence), so Journey.trainName was RailRadar's — which is why the
-// tracking header, the chat sheet, the coach screen and the SOS sheet could all
-// disagree with the search results the user tapped to get there.
+// the coach sequence), so Journey.trainName is RailRadar's — and that is now the
+// name that stands, rather than the one that gets overwritten.
 //
-// The fix reads the name out of the trackTrain body that is already polled every
-// 30s for position and delay, so it costs no request, and applies it to the
-// journey once rather than at four widgets.
+// Reading the name out of the trackTrain body still costs no request, and the
+// journey is still named in one place rather than at four widgets. What changed
+// is only which of the two strings wins.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_train/data/railkit_mappers.dart';
 
@@ -102,24 +111,37 @@ void main() {
   });
 
   group('the precedence the screens depend on', () {
-    // TrackingController._applyLiveStatus writes the live name onto the journey,
-    // and every screen reads `journey.trainName`. These pin the decision itself,
-    // in the form the controller expresses it, so a future edit that flips the
-    // ?? order has to fail here.
+    // TrackingController._applyLiveStatus decides which name lands on the
+    // journey, and every screen reads `journey.trainName`. These pin the decision
+    // itself, in the form the controller expresses it, so a future edit that flips
+    // it back has to fail here.
+    //
+    // REVERSED. This group used to assert `liveName ?? routeName` — RailKit wins
+    // whenever the poll answered. It is now the route name that stands, with the
+    // live name used only to fill a genuine blank.
     String resolve({String? liveName, required String routeName}) =>
-        liveName ?? routeName;
+        routeName.trim().isNotEmpty ? routeName : (liveName ?? routeName);
 
-    test('RailKit wins when the poll has answered', () {
+    test('the readable route name wins even after the poll has answered', () {
       expect(
         resolve(liveName: 'CAPE SBC EXPRESS', routeName: 'KSR Bengaluru Express'),
-        'CAPE SBC EXPRESS',
+        'KSR Bengaluru Express',
       );
     });
 
-    test('the route name holds until then, rather than nothing', () {
+    test('the route name also holds when no live name arrives', () {
       expect(
         resolve(liveName: null, routeName: 'KSR Bengaluru Express'),
         'KSR Bengaluru Express',
+      );
+    });
+
+    test('RailKit names a train the route provider left unnamed', () {
+      // The one remaining job for the abbreviation: an abbreviation beats
+      // `Train 16525`.
+      expect(
+        resolve(liveName: 'CAPE SBC EXPRESS', routeName: ''),
+        'CAPE SBC EXPRESS',
       );
     });
   });

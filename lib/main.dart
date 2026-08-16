@@ -11,6 +11,8 @@ import 'config/supabase_config.dart';
 import 'data/app_settings_controller.dart';
 import 'data/language_controller.dart';
 import 'data/station_coords.dart';
+import 'data/remote_train_names.dart';
+import 'data/train_name_catalog.dart';
 import 'data/theme_controller.dart';
 import 'l10n/app_localizations.dart';
 import 'screens/home_screen.dart';
@@ -39,6 +41,12 @@ Future<void> main() async {
   // Pre-warm 8,697 station coordinates in background for instant map rendering
   StationCoords.tryLoad();
 
+  // And the 4,861 train names, so the first search already reads
+  // "Kanyakumari - Bengaluru Island Express" rather than "CAPE SBC EXPRESS".
+  // The repository awaits this too; pre-warming here just means it is already
+  // resolved by the time a search runs. See TrainNameCatalog.
+  TrainNameCatalog.tryLoad();
+
   if (SupabaseConfig.isConfigured) {
     await Supabase.initialize(
       url: SupabaseConfig.url,
@@ -54,6 +62,10 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('[prefs] SharedPreferences unavailable: $e');
   }
+
+  // Names learned from the server on earlier runs. Read from prefs rather than
+  // fetched, so they are available with the radio off — see RemoteTrainNames.
+  RemoteTrainNames.load(prefs);
 
   runApp(
     ProviderScope(
