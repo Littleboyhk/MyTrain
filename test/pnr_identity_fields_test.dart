@@ -24,15 +24,17 @@ import 'package:http/testing.dart';
 import 'package:my_train/data/railkit_mappers.dart';
 import 'package:my_train/data/rapidapi_service.dart';
 
-
 /// A RapidAPI service whose HTTP layer returns [body] for any request.
 RapidApiService serviceReturning(Map<String, dynamic> body) {
   return RapidApiService(
-    client: MockClient((_) async => http.Response(
-          jsonEncode(body),
-          200,
-          headers: {'content-type': 'application/json'},
-        )),
+    apiKey: 'test-key',
+    client: MockClient(
+      (_) async => http.Response(
+        jsonEncode(body),
+        200,
+        headers: {'content-type': 'application/json'},
+      ),
+    ),
   );
 }
 
@@ -42,28 +44,26 @@ const List<Map<String, String>> onePassenger = [
 ];
 
 Map<String, dynamic> rapidBody(Map<String, dynamic> extra) => {
-      'data': {
-        'train_number': '12951',
-        'passengers': onePassenger,
-        ...extra,
-      },
-    };
+  'data': {'train_number': '12951', 'passengers': onePassenger, ...extra},
+};
 
 /// Minimal RailKit payload; anything omitted is genuinely absent.
 Map<String, dynamic> railkitBody(Map<String, dynamic> extra) => {
-      'train_no': '12951',
-      'passengers': onePassenger,
-      ...extra,
-    };
+  'train_no': '12951',
+  'passengers': onePassenger,
+  ...extra,
+};
 
 void main() {
   group('RapidAPI: real values are read', () {
     test('the primary key spellings work', () async {
-      final r = await serviceReturning(rapidBody({
-        'train_name': 'MUMBAI RAJDHANI',
-        'boarding_station_code': 'bct',
-        'destination_station_code': 'ndls',
-      })).getPnrStatus('1234567890');
+      final r = await serviceReturning(
+        rapidBody({
+          'train_name': 'MUMBAI RAJDHANI',
+          'boarding_station_code': 'bct',
+          'destination_station_code': 'ndls',
+        }),
+      ).getPnrStatus('1234567890');
 
       expect(r!.train.name, 'MUMBAI RAJDHANI');
       expect(r.train.fromCode, 'BCT');
@@ -75,43 +75,46 @@ void main() {
     test('aliases RailKit knows but this path ignored are now read', () async {
       // boarding_point / reservation_upto: previously unread here, so a response
       // using them silently became BCT -> NDLS.
-      final r = await serviceReturning(rapidBody({
-        'boarding_point': 'MAS',
-        'reservation_upto': 'SBC',
-      })).getPnrStatus('1234567890');
+      final r = await serviceReturning(
+        rapidBody({'boarding_point': 'MAS', 'reservation_upto': 'SBC'}),
+      ).getPnrStatus('1234567890');
 
       expect(r!.train.fromCode, 'MAS');
       expect(r.train.toCode, 'SBC');
     });
 
     test('the remaining aliases are read too', () async {
-      final a = await serviceReturning(rapidBody({
-        'from_stn_code': 'HWH',
-        'to_stn_code': 'NDLS',
-      })).getPnrStatus('1234567890');
+      final a = await serviceReturning(
+        rapidBody({'from_stn_code': 'HWH', 'to_stn_code': 'NDLS'}),
+      ).getPnrStatus('1234567890');
       expect(a!.train.fromCode, 'HWH');
       expect(a.train.toCode, 'NDLS');
 
-      final b = await serviceReturning(rapidBody({
-        'source': 'CSMT',
-        'destination': 'PUNE',
-      })).getPnrStatus('1234567890');
+      final b = await serviceReturning(
+        rapidBody({'source': 'CSMT', 'destination': 'PUNE'}),
+      ).getPnrStatus('1234567890');
       expect(b!.train.fromCode, 'CSMT');
       expect(b.train.toCode, 'PUNE');
     });
   });
 
   group('RapidAPI: absent values are not invented', () {
-    test('a missing train name is derived from the number, not Rajdhani',
-        () async {
-      final r = await serviceReturning(rapidBody({})).getPnrStatus('1234567890');
+    test(
+      'a missing train name is derived from the number, not Rajdhani',
+      () async {
+        final r = await serviceReturning(
+          rapidBody({}),
+        ).getPnrStatus('1234567890');
 
-      expect(r!.train.name, 'Train 12951');
-      expect(r.train.name, isNot('Rajdhani Express'));
-    });
+        expect(r!.train.name, 'Train 12951');
+        expect(r.train.name, isNot('Rajdhani Express'));
+      },
+    );
 
     test('a missing route is em-dashed, not BCT to NDLS', () async {
-      final r = await serviceReturning(rapidBody({})).getPnrStatus('1234567890');
+      final r = await serviceReturning(
+        rapidBody({}),
+      ).getPnrStatus('1234567890');
 
       expect(r!.train.fromCode, '—');
       expect(r.train.toCode, '—');
@@ -120,10 +123,9 @@ void main() {
     });
 
     test('blank strings count as absent, not as a value', () async {
-      final r = await serviceReturning(rapidBody({
-        'train_name': '   ',
-        'boarding_point': '',
-      })).getPnrStatus('1234567890');
+      final r = await serviceReturning(
+        rapidBody({'train_name': '   ', 'boarding_point': ''}),
+      ).getPnrStatus('1234567890');
 
       expect(r!.train.name, 'Train 12951');
       expect(r.train.fromCode, '—');
@@ -178,8 +180,9 @@ void main() {
       // Consistency matters: the same missing field should not read as '—' on
       // one provider and 'BCT' on the other.
       final rk = pnrFromRailkit(railkitBody({}), '1234567890')!;
-      final ra =
-          await serviceReturning(rapidBody({})).getPnrStatus('1234567890');
+      final ra = await serviceReturning(
+        rapidBody({}),
+      ).getPnrStatus('1234567890');
 
       expect(ra!.train.name, rk.train.name);
       expect(ra.train.fromCode, rk.train.fromCode);
@@ -190,9 +193,9 @@ void main() {
   group('train type is derived, not hardcoded', () {
     test('a Rajdhani is not reported as an Express', () async {
       // Every PNR-sourced train used to be typed 'Express'.
-      final r = await serviceReturning(rapidBody({
-        'train_name': 'MUMBAI RAJDHANI',
-      })).getPnrStatus('1234567890');
+      final r = await serviceReturning(
+        rapidBody({'train_name': 'MUMBAI RAJDHANI'}),
+      ).getPnrStatus('1234567890');
       expect(r!.train.type, 'Rajdhani');
     });
 
@@ -203,9 +206,9 @@ void main() {
         'SEALDAH DURONTO': 'Duronto',
         'PUNE INTERCITY': 'Intercity',
       }.entries) {
-        final r = await serviceReturning(rapidBody({
-          'train_name': entry.key,
-        })).getPnrStatus('1234567890');
+        final r = await serviceReturning(
+          rapidBody({'train_name': entry.key}),
+        ).getPnrStatus('1234567890');
         expect(r!.train.type, entry.value, reason: entry.key);
       }
     });
@@ -213,17 +216,16 @@ void main() {
     test("the payload's own type field is read when present", () async {
       // Another available-but-unread value: the name says nothing here, the
       // train_type field does.
-      final r = await serviceReturning(rapidBody({
-        'train_name': 'SOME SERVICE',
-        'train_type': 'SUPERFAST',
-      })).getPnrStatus('1234567890');
+      final r = await serviceReturning(
+        rapidBody({'train_name': 'SOME SERVICE', 'train_type': 'SUPERFAST'}),
+      ).getPnrStatus('1234567890');
       expect(r!.train.type, 'Superfast');
     });
 
     test('an unremarkable name still falls back to Express', () async {
-      final r = await serviceReturning(rapidBody({
-        'train_name': 'SOME SERVICE',
-      })).getPnrStatus('1234567890');
+      final r = await serviceReturning(
+        rapidBody({'train_name': 'SOME SERVICE'}),
+      ).getPnrStatus('1234567890');
       expect(r!.train.type, 'Express');
     });
   });

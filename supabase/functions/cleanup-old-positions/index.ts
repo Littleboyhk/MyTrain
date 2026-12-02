@@ -1,5 +1,6 @@
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { admin } from "../_shared/supabaseAdmin.ts";
+import { isInternalRequest } from "../_shared/security.ts";
 
 // Data retention: delete raw crowd pings older than 48h. Only aggregated /
 // historical delay stats should persist long-term — never individual pings.
@@ -7,6 +8,9 @@ import { admin } from "../_shared/supabaseAdmin.ts";
 // provided for parity if you prefer a function-based schedule.)
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (!isInternalRequest(req)) {
+    return json({ error: "internal function" }, 401);
+  }
 
   const db = admin();
   const cutoff = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();

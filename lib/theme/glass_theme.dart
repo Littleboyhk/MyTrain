@@ -179,7 +179,7 @@ class GlassTheme extends ThemeExtension<GlassTheme> {
     blobViolet: Color(0xFF7C3AED),
     blobBlue: Color(0xFF2563EB),
     blobPink: Color(0xFFDB2777),
-    blobOpacity: 0.70, // Rich color behind light glass so blur is vivid!
+    blobOpacity: 0.52, // Calm color behind light glass; data stays foremost.
     fill: Color(0x3DFFFFFF), // ~24% crystal translucent white frost
     fillStrong: Color(0x66FFFFFF), // ~40% luminous white frost
     border: Color(0x1F1E1B4B), // subtle natural edge stroke (no white line)
@@ -211,8 +211,8 @@ class GlassTheme extends ThemeExtension<GlassTheme> {
   double _ld(double a, double b, double t) => a + (b - a) * t;
 
   List<Color> _ll(List<Color> a, List<Color> b, double t) => [
-        for (int i = 0; i < a.length; i++) Color.lerp(a[i], b[i], t)!,
-      ];
+    for (int i = 0; i < a.length; i++) Color.lerp(a[i], b[i], t)!,
+  ];
 
   @override
   GlassTheme copyWith({

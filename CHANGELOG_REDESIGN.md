@@ -15,6 +15,9 @@ This document summarizes all UI, architectural, data layer, security, and featur
 ---
 
 ## 3. Environment & Security Configuration
+> Historical note: the environment-file/client RapidAPI setup below is
+> superseded. Current builds use public `--dart-define` values only; provider
+> and service-role keys belong exclusively in Supabase Edge Function secrets.
 - **Secrets Isolation**: Created `.env` and `.env.example` in the project root.
 - **Git Ignore**: Added `.env` and `.env.*` to [`.gitignore`](file:///c:/Users/hk270/Documents/My%20Train/.gitignore) to ensure API keys are never committed to version control.
 - **DotEnv Initialization**: Updated [`lib/main.dart`](file:///c:/Users/hk270/Documents/My%20Train/lib/main.dart) to load environment variables safely at app startup.

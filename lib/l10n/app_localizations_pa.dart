@@ -254,6 +254,9 @@ class L10nPa extends L10n {
   String get searchByTrainNo => 'ਗੱਡੀ ਨੰਬਰ ਅਨੁਸਾਰ';
 
   @override
+  String get searchByMetro => 'Metro';
+
+  @override
   String get fieldFrom => 'ਕਿੱਥੋਂ';
 
   @override
@@ -354,6 +357,9 @@ class L10nPa extends L10n {
   String get sectionMapView => 'MAP VIEW';
 
   @override
+  String get sectionThreeDView => '3D LIVE VIEW';
+
+  @override
   String get sectionSearchResults => 'SEARCH RESULTS';
 
   @override
@@ -407,6 +413,23 @@ class L10nPa extends L10n {
   @override
   String get mapViewOnNote =>
       'Every train card in your search results now loads a satellite map of its route.';
+
+  @override
+  String get threeDViewSetting => '3D train & station view';
+
+  @override
+  String get threeDViewSettingHint =>
+      'Watch an interactive 3D train and station diorama while tracking';
+
+  @override
+  String get threeDViewOffNote =>
+      'Off by default to keep the app small — 3D train & station models are downloaded only if you enable this.';
+
+  @override
+  String get threeDDownloadPack => 'Download 3D pack';
+
+  @override
+  String get threeDClearCache => 'Delete 3D pack';
 
   @override
   String get compactResultsSetting => 'Compact search results';

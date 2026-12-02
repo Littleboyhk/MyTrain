@@ -59,8 +59,10 @@ class PnrService {
     final t = trainRepository.resolveNumber(number);
     if (t != null) return t;
 
-    debugPrint('[PnrService] demo PNR references unknown train $number — '
-        'rendering it by number alone');
+    debugPrint(
+      '[PnrService] demo PNR references unknown train $number — '
+      'rendering it by number alone',
+    );
     return TrainSummary(
       number: number,
       name: 'Train $number',
@@ -74,56 +76,57 @@ class PnrService {
 
   /// Look up a 10-digit PNR.
   ///
-  /// Order: RailKit (via Supabase, cached + quota-tracked) → RapidAPI → sample.
-  /// A RailKit quota error is rethrown so the screen can show "check back
-  /// later" instead of falling back to sample data.
+  /// With Supabase configured, RailKit is authoritative: provider errors and an
+  /// unrecognised payload are surfaced instead of being hidden by a second
+  /// provider or canned data. Without Supabase, local development retains the
+  /// legacy RapidAPI/sample path.
   Future<PnrResult?> lookup(String pnr) async {
     const railkit = RailKitService();
-    PnrResult? result;
 
     if (railkit.isAvailable) {
       try {
         final res = await railkit.checkPnr(pnr);
         final parsed = pnrFromRailkit(res.data, pnr);
-        if (parsed != null) result = parsed;
+        if (parsed != null) return _save(parsed);
+        debugPrint('[PnrService] RailKit returned no usable PNR payload');
+        return null;
       } on RailKitException catch (e) {
-        if (e.isQuota) rethrow; // surface; do NOT fall back to mock
-        debugPrint('[PnrService] RailKit note: $e');
+        debugPrint('[PnrService] RailKit lookup failed: $e');
+        rethrow;
       } catch (e) {
-        debugPrint('[PnrService] RailKit unexpected: $e');
+        debugPrint('[PnrService] RailKit unexpected failure: $e');
+        rethrow;
       }
     }
 
-    if (result == null) {
-      try {
-        final realResult = await rapidApiService.getPnrStatus(pnr);
-        if (realResult != null) result = realResult;
-      } catch (e) {
-        debugPrint('[PnrService] RapidAPI PNR lookup notice: $e');
+    PnrResult? result;
+    try {
+      final realResult = await rapidApiService.getPnrStatus(pnr);
+      if (realResult != null) result = realResult;
+    } catch (e) {
+      debugPrint('[PnrService] RapidAPI PNR lookup notice: $e');
+    }
+
+    // DATA INTEGRITY: only the explicitly-advertised demo PNRs may return
+    // canned data.
+    result ??= switch (pnr) {
+      sampleGaribRath => _garibRath(pnr),
+      sampleConfirmed => _confirmed(pnr),
+      sampleWaitlisted => _waitlisted(pnr),
+      sampleMixed => _mixed(pnr),
+      _ => null,
+    };
+
+    return result == null ? null : _save(result);
+  }
+
+  PnrResult _save(PnrResult result) {
+    // Auto-save to My Tickets list & check for WL -> CNF status upgrades
+    SavedPnrStore.instance.savePnr(result).then((upgrade) {
+      if (upgrade != null) {
+        debugPrint('[PnrService] ticket status upgrade detected');
       }
-    }
-
-    if (result == null) {
-      // DATA INTEGRITY: only the explicitly-advertised demo PNRs may return
-      // canned data.
-      result = switch (pnr) {
-        sampleGaribRath => _garibRath(pnr),
-        sampleConfirmed => _confirmed(pnr),
-        sampleWaitlisted => _waitlisted(pnr),
-        sampleMixed => _mixed(pnr),
-        _ => null,
-      };
-    }
-
-    if (result != null) {
-      // Auto-save to My Tickets list & check for WL -> CNF status upgrades
-      SavedPnrStore.instance.savePnr(result).then((upgrade) {
-        if (upgrade != null) {
-          debugPrint('[PnrService] 🚨 Status upgrade detected for PNR ${upgrade.pnr}: Passenger ${upgrade.passengerIndex} is now ${upgrade.newStatus}!');
-        }
-      });
-    }
-
+    });
     return result;
   }
 

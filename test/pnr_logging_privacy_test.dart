@@ -51,12 +51,15 @@ Future<List<String>> captureLogs(Future<void> Function() body) async {
 }
 
 RapidApiService service() => RapidApiService(
-      client: MockClient((_) async => http.Response(
-            jsonEncode(kBody),
-            200,
-            headers: {'content-type': 'application/json'},
-          )),
-    );
+  apiKey: 'test-key',
+  client: MockClient(
+    (_) async => http.Response(
+      jsonEncode(kBody),
+      200,
+      headers: {'content-type': 'application/json'},
+    ),
+  ),
+);
 
 void main() {
   test('a PNR lookup logs no passenger allocations and no PNR', () async {
@@ -111,6 +114,7 @@ void main() {
   test('an error path redacts the PNR too', () async {
     // A decode failure can quote its input.
     final svc = RapidApiService(
+      apiKey: 'test-key',
       client: MockClient((_) async => http.Response('not json at all', 200)),
     );
 
@@ -127,6 +131,7 @@ void main() {
 
   test('the thrown exception message does not carry the PNR', () async {
     final svc = RapidApiService(
+      apiKey: 'test-key',
       client: MockClient((_) async => http.Response('not json at all', 200)),
     );
 

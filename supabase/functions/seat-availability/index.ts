@@ -10,11 +10,12 @@ import {
   TRAIN_NO,
   TTL,
 } from "../_shared/railkit.ts";
+import { requestFingerprint } from "../_shared/security.ts";
 
 // POST { train_number, from, to, date, class_code?, quota? }
 //   -> { data, cached, usage }
 //
-// GET /api/getAvailability/:trainNo/:from/:to/:date/:classCode/:quota
+// GET /api/v1/seats/:trainNo/:fromStnCode/:toStnCode/:date/:coach/:quota
 // `date` arrives as ISO (YYYY-MM-DD) and is converted to RailKit's DD-MM-YYYY by
 // [toRailkitDate]. The RAILKIT_API_KEY never leaves the server.
 Deno.serve(async (req) => {
@@ -65,6 +66,7 @@ Deno.serve(async (req) => {
       cacheKey:
         `availability:${trainNumber}:${from}:${to}:${date}:${classCode}:${quota}`,
       ttlSeconds: TTL.availability,
+      requestKey: await requestFingerprint(req),
       run: () =>
         rk.getAvailability(
           trainNumber,

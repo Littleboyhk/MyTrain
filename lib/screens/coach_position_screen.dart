@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/coach_report_service.dart';
 import '../data/sos_context.dart';
+import '../data/train_platform_provider.dart';
 import '../models/berth_bay.dart';
 import '../models/coach_berth_layout.dart';
 import '../models/coach_condition_report.dart';
@@ -12,11 +13,13 @@ import '../theme/app_theme.dart';
 import '../theme/glass_theme.dart';
 import '../utils/formatters.dart';
 import '../utils/haptics.dart';
+import '../widgets/coach_grid.dart';
 import '../widgets/coach_report_chips.dart';
 import '../widgets/coach_report_sheet.dart';
 import '../widgets/coach_type_icons.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/icon_action_button.dart';
+import '../widgets/illustrated_coach.dart';
 import '../widgets/mesh_background.dart';
 
 /// Generic rake order, shown ONLY when we have no composition for this train.
@@ -65,12 +68,11 @@ String _trainTitle(String raw) {
   }).join(' ');
 }
 
-/// The train's coach sequence, drawn as a horizontal strip.
+/// The train's coach sequence, drawn as a wrapping grid of illustrated coaches.
 ///
-/// A full screen rather than a sheet on purpose: a 21–23 tile strip plus header
-/// plus disclaimer does not fit a comfortable sheet height, and a horizontally
-/// scrolling strip inside a vertically draggable sheet fights the sheet's own
-/// drag gesture.
+/// A full screen rather than a sheet on purpose: a 21–23 coach grid plus header
+/// plus disclaimer does not fit a comfortable sheet height, and the berth grid
+/// that opens underneath a tapped coach needs the room.
 ///
 /// Takes the raw string rather than a `Journey` so it can be exercised directly
 /// with any sequence, including the degenerate ones.
@@ -83,6 +85,8 @@ class CoachPositionScreen extends ConsumerStatefulWidget {
     this.initialCoach,
     this.initialBerth,
     this.journeyDate,
+    this.stationName,
+    this.stationCode,
   });
 
   final String trainNumber;
@@ -107,6 +111,20 @@ class CoachPositionScreen extends ConsumerStatefulWidget {
   /// decide which day's reports to show, so the badges, the chip list and the
   /// report button are all hidden rather than guessing at today.
   final String? journeyDate;
+
+  /// The station this coach order is being read at — the next stop on the live
+  /// path. Shown under the train name, and paired with [stationCode] to look up
+  /// the platform.
+  ///
+  /// BOTH OPTIONAL, AND THE HEADER DEGRADES WITHOUT THEM. The PNR path opens this
+  /// screen with no journey in hand, so it has no station to name; there the
+  /// header shows the train line alone rather than inventing a stop.
+  final String? stationName;
+
+  /// Station code for the platform lookup, e.g. `TVC`. Without it no platform
+  /// pill is drawn at all — see [_PlatformPill].
+  final String? stationCode;
+
 
   @override
   ConsumerState<CoachPositionScreen> createState() =>
@@ -168,7 +186,7 @@ class _CoachPositionScreenState extends ConsumerState<CoachPositionScreen> {
     // Publish the choice for the SOS sheet to pre-fill from.
     //
     // ONLY from this deliberate tap. initState also picks a coach — the first
-    // non-engine car, purely so the strip opens on something — and that guess
+    // non-engine car, purely so the grid opens on something — and that guess
     // must never reach an emergency message as if the passenger had told us
     // where they were sitting.
     final coaches = _position?.coaches;
@@ -252,17 +270,30 @@ class _CoachPositionScreenState extends ConsumerState<CoachPositionScreen> {
                         if (pos == null)
                           const _NoDataBody()
                         else ...[
+                          // The rake card: train identity, then every coach in
+                          // one wrapping grid. Primary element on the screen —
+                          // the selected-coach detail below it is the RESPONSE
+                          // to tapping in here, so it follows rather than leads.
+                          _RakeCard(
+                            trainNumber: widget.trainNumber,
+                            trainName: _trainTitle(widget.trainName),
+                            stationName: widget.stationName,
+                            stationCode: widget.stationCode,
+                            position: pos,
+                            selectedIndex: _selected,
+                            onSelect: _select,
+                            reportCounts: {
+                              for (final e in reportsByCoach.entries)
+                                e.key: e.value.total,
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          _AccessibleSeatingRow(position: pos),
+                          const SizedBox(height: 14),
                           _SelectedCoachHeader(
                             position: pos,
                             selectedIndex: _selected,
                             highlightBerth: widget.initialBerth,
-                          ),
-                          const SizedBox(height: 14),
-                          _CoachStrip(
-                            position: pos,
-                            selectedIndex: _selected,
-                            onSelect: _select,
-                            reportsByCoach: reportsByCoach,
                           ),
                           const SizedBox(height: 18),
                           // Crowdsourced reports for the SELECTED coach, at the
@@ -407,11 +438,14 @@ class _SelectedCoachHeader extends StatelessWidget {
               ),
             ),
             if (coach != null)
-              // Tinted with the coach's own block colour, not a fixed accent, so
-              // the header visibly belongs to the block you tapped.
+              // Tinted with the coach's own classification colour, not a fixed
+              // accent, so the header visibly belongs to the coach you tapped.
               coachTypeIcon(
                 coach.type,
-                color: _fillFor(coach.type, g),
+                color: CoachPalette.accentFor(
+                  CoachPalette.colorForCoach(coach),
+                  dark: g.isDark,
+                ),
                 size: 32,
               ),
           ],
@@ -445,717 +479,214 @@ class _SelectedCoachHeader extends StatelessWidget {
   }
 }
 
-// _iconFor removed — replaced by coachTypeIcon() from coach_type_icons.dart
-// which renders pure Canvas vector icons for each coach type.
-
-/// Block fill per coach type.
-///
-/// Driven off [CoachInfo.type], never off the raw code, so an unmapped code
-/// degrades to the neutral fill instead of needing a palette entry.
-///
-/// TRADEOFF, RECORDED. Violet and indigo were previously argued to be the app's
-/// *interactive* colours, and using violet as a static AC-tier fill does dilute
-/// that. Accepted because type colour-coding was an explicit requirement and
-/// there are not enough non-accent tokens to cover seven families. Selection is
-/// therefore signalled by the indigo glow, a white ring and the row-2 number
-/// going bold — not by hue alone — so the interactive cue survives.
 // ===========================================================================
-// Coach classification palette
-//
-// WHY THESE ARE LITERALS AND NOT THEME TOKENS. The theme offers violet, indigo,
-// blue, amber, green and red, plus per-brightness statusGreen/Red/Purple and
-// railBar. That is six or seven usable hues for eleven coach types, so a
-// classification palette has to be defined. Theme tokens are still used where
-// one fits (sleeper, pantry).
-//
-// CHOSEN FOR ADJACENCY, NOT FOR VARIETY. What matters is the boundary between
-// types that actually end up next to each other. From the four verified rakes
-// those are: utility↔general, general↔sleeper, general↔AC2, sleeper↔pantry,
-// pantry↔AC3, AC2↔AC3, AC3↔economy, economy↔sleeper, AC1↔AC2. Every one of
-// those pairs is separated by hue, not merely by lightness.
-//
-// SUPERSEDES a tonal-violet scheme where AC 2-tier, 3-tier and Economy were
-// three shades of one violet. Shades of a single hue are not tellable apart at
-// 62px, which is exactly what the review found.
+// The rake card — header, then the wrapping coach grid
 // ===========================================================================
 
-/// Height of the slot each block sits in.
-///
-/// Larger than a resting block (58) so the selected one can grow into it without
-/// shifting the position number underneath.
-const double _kBlockSlot = 66;
+// A LOCAL COACH PALETTE USED TO LIVE HERE and has been removed. Seven fill
+// constants (`_utilityFill` … `_ac3EcoFill`), a `_fillFor` mapper and a
+// `_kStripMaxTextScale` ceiling were all declared in this file while the actual
+// fills came from [CoachPalette] — `_fillFor` just delegated to it. They
+// described a saturated, dark-fill/white-label scheme that no longer ships, and
+// the contrast caveat recorded alongside them (12.5px white labels at ~1.6:1 on
+// the amber) is moot now that the code label sits under the car rather than
+// inside it. [CoachPalette] in `illustrated_coach.dart` is the one colour source;
+// its own comments carry the surviving rationale.
 
-/// Clear space reserved ABOVE the car bodies inside the strip.
+/// The card the whole rake is drawn in: identity header, then the coach grid.
 ///
-/// WHAT WENT WRONG WITHOUT IT. A horizontal sliver hands each child a TIGHT
-/// cross-axis height equal to the viewport's, so every tile was exactly the
-/// strip's 96dp tall — with its [_kBlockSlot] pinned to the top and 10dp of dead
-/// space stranded at the bottom. A 58dp car body centred in a 66dp slot leaves
-/// only 4dp of headroom, and a SELECTED tile spends more than that: it scales
-/// 1.07 (~2dp) and slides up 0.055 of its height (~3.4dp), putting its painted
-/// top at about -1.4dp. Everything above the viewport's top edge was then cut off
-/// by the ListView, which clips by default — the upward nudge, the
-/// `Positioned(top: -5)` report badge, and the whole 26-blur/3-spread selection
-/// glow. Reported as "the coach cards' top edges are flush against or cut off by
-/// the container boundary".
-///
-/// The `Stack(clipBehavior: Clip.none)` inside [_CoachTile] could not prevent it.
-/// That stack only stops the badge being clipped by the stack's OWN bounds; the
-/// scrollable further up is what was doing the clipping.
-///
-/// This is deliberately taken out of the 10dp that was already being wasted at
-/// the bottom rather than added to the strip's height, so the row moves down
-/// without the strip growing and without anything else on the page shifting. The
-/// tile's intrinsic height is 66 + 6 + 14 = 86, so a 96dp strip minus this
-/// padding fits it exactly.
-///
-/// 10dp covers the hard geometry with room to spare: the selected body lands at
-/// ~8.6dp and its badge, the highest hard element, at ~3.6dp. The glow's soft tail
-/// is far wider than any sane reservation (sigma ≈ 15dp, so ~33dp of visible
-/// spread) and is handled by `Clip.none` on the list instead — the same way every
-/// other glow in the app is allowed to read as ambient light.
-const double _kStripTopHeadroom = 10;
-
-/// Ceiling on the system text scale INSIDE the coach strip.
-///
-/// The strip is a fixed-geometry diagram — 58dp car bodies in a 66dp slot inside a
-/// 96dp band, with a 67px stride that [_CoachStrip._maybeScrollToSelected] and the
-/// golden tests both depend on. Its labels are 2-4 character codes, so unbounded
-/// scaling has nowhere to go and simply clipped the icon off the top of every card
-/// once the column outgrew its box. Measured on the real 16525 sequence at 393dp:
-/// clean to 1.7x, 1dp of overflow at 1.8x, 5dp at 2.0x.
-///
-/// Applies ONLY to the strip. Every other label on this screen, including the
-/// coach detail below it and the Semantics labels a screen reader reads, scales
-/// without a ceiling.
-const double _kStripMaxTextScale = 1.5;
-
-/// Non-passenger vehicles: power car, luggage/brake vans, parcel vans.
-///
-/// MUST NOT be amber. Amber is the locomotive's nose, and while luggage vans were
-/// amber the rake was bracketed at both ends in the loco's own colour, which read
-/// as two engines.
-///
-/// Warm graphite rather than a cool slate. Slate was the first choice and the
-/// separation test rejected it: 0xFF475569 sits only ~41 units from the
-/// steel-blue sleeper fill, close enough that a run of sleepers and a brake van
-/// read as the same dark blue-grey. Warming it moves it clear of every other fill
-/// while still reading as non-passenger.
-const Color _utilityFill = Color(0xFF57534E);
-
-/// Unreserved/general seating.
-///
-/// Rose, deliberately far from the AC purples: general and AC are the cheapest
-/// and dearest classes, they sit directly adjacent on three of the four verified
-/// rakes, and confusing them is the most consequential mistake this strip can
-/// cause. Was `statusPurple`, then teal — teal lost to the steel-blue sleeper
-/// blocks it usually sits beside.
-const Color _generalFill = Color(0xFFBE185D);
-
-/// AC First Class.
-const Color _ac1Fill = Color(0xFF6B21A8);
-
-/// AC Executive.
-const Color _acExecFill = Color(0xFF9333EA);
-
-/// AC 2-Tier — the brightest purple, so it separates from AC First above it.
-const Color _ac2Fill = Color(0xFFA855F7);
-
-/// AC 3-Tier — indigo. Still legibly "AC family" alongside the purples, but a
-/// clear hue and lightness step from AC 2-Tier rather than a shade of it.
-const Color _ac3Fill = Color(0xFF4338CA);
-
-/// AC 3-Tier Economy — cyan. Distinct from both AC 2-Tier and AC 3-Tier, which
-/// it is sandwiched between on 16332 (…B1-B2-M1-M2-M3…).
-const Color _ac3EcoFill = Color(0xFF0891B2);
-
-/// Block fill per coach type.
-///
-/// Driven off [CoachInfo.type], never off the raw code, so an unmapped code
-/// degrades to the neutral fill instead of needing a palette entry.
-///
-/// TRADEOFF, RECORDED. Violet and indigo were previously argued to be the app's
-/// *interactive* colours, and using violet as a static AC-tier fill does dilute
-/// that. Accepted because type colour-coding was an explicit requirement and
-/// there are not enough non-accent tokens to cover seven families. Selection is
-/// therefore signalled by the indigo glow, a white ring and the row-2 number
-/// going bold — not by hue alone — so the interactive cue survives. Verified
-/// against the rendered goldens.
-///
-/// CONTRAST CAVEAT, NOT ADDRESSED HERE. Every block carries a white 12.5px bold
-/// label, which is below the size WCAG counts as large text, so it wants 4.5:1.
-/// The amber (`railAmber`) is around 1.6:1 and the mid violets around 3:1, so
-/// several of these fail that bar. Fixing it properly means either darker fills
-/// or dark-on-light labels per block, which is a palette decision rather than a
-/// tweak. Flagged rather than silently changed.
-Color _fillFor(CoachType type, GlassTheme g) => switch (type) {
-      CoachType.engine => GlassTheme.accentBlue,
-      CoachType.powerCar => _utilityFill,
-      CoachType.luggageBrake => _utilityFill,
-      CoachType.pantry => g.statusGreen,
-      CoachType.general => _generalFill,
-      CoachType.sleeper => g.railBar,
-      CoachType.ac1 => _ac1Fill,
-      CoachType.acExecutive => _acExecFill,
-      CoachType.ac2 => _ac2Fill,
-      CoachType.ac3 => _ac3Fill,
-      CoachType.ac3Economy => _ac3EcoFill,
-      CoachType.unknown => _unknownFill,
-    };
-
-/// An unmapped code.
-///
-/// Lightened from the old 0xFF64748B once [_utilityFill] took over slate: at
-/// those two values `SLRD` and an unmapped `ZZ9` sitting side by side read as the
-/// same grey, which told the user "this is a luggage van" when the honest signal
-/// is "we do not know what this is". Pale grey reads as unclassified rather than
-/// as a category.
-const Color _unknownFill = Color(0xFFCBD5E1);
-
-/// The strip's brighter rendering of a type colour.
-///
-/// DERIVED, NOT A NEW PALETTE. Every value still comes from [_fillFor], so the
-/// adjacency-contrast work behind those choices is untouched and hue order is
-/// preserved — this only pushes saturation and lightness for the carriage blocks.
-/// The strip needs it and the rest of the screen does not: these are small solid
-/// chips read at a glance against a near-black mesh, where the source values
-/// (`railBar` #255C7E especially) went muddy.
-///
-/// Dark gets the larger push. On light the same fills already sit on a near-white
-/// mesh with plenty of separation, and over-brightening there costs label
-/// contrast for nothing.
-///
-/// [_unknownFill] is exempt: it is pale ON PURPOSE, to read as unclassified
-/// rather than as a category, and saturating it would invent a category.
-Color _stripFill(Color base, GlassTheme g) {
-  if (base == _unknownFill) return base;
-  final h = HSLColor.fromColor(base);
-  return g.isDark
-      ? h
-          .withSaturation((h.saturation * 1.28).clamp(0.0, 1.0))
-          .withLightness((h.lightness * 1.20).clamp(0.0, 0.72))
-          .toColor()
-      : h
-          .withSaturation((h.saturation * 1.10).clamp(0.0, 1.0))
-          .withLightness((h.lightness * 1.04).clamp(0.0, 0.66))
-          .toColor();
-}
-
-/// Label ink chosen from the fill's measured luminance.
-///
-/// REPLACES the old per-type rule, and fixes a contrast defect this file already
-/// documented rather than making it worse. The note above [_fillFor] records that
-/// white 12.5px labels measure about 1.6:1 on `railAmber` and about 3:1 on the
-/// mid violets, both under the 4.5:1 this size needs. Brightening the strip would
-/// have pushed more fills into that band, so the ink now flips to dark ink
-/// wherever the fill is light enough to need it, instead of being white on
-/// everything but [_unknownFill].
-///
-/// The 0.45 threshold is deliberately above the naive 0.5: at 12.5px w800 the
-/// dark ink stays comfortable well past the mathematical crossover, and erring
-/// that way keeps the amber and the lighter violets legible.
-Color _inkOn(Color fill) =>
-    fill.computeLuminance() > 0.45 ? const Color(0xFF10182B) : Colors.white;
-
-// `_inkFor(CoachType)` was removed here. It returned white for every type except
-// `unknown`, which is the rule that left the amber and mid-violet labels under
-// 4.5:1. [_inkOn] supersedes it by measuring the fill it will actually sit on,
-// which also means a future palette change cannot silently reintroduce the
-// defect. Restore it only if something needs ink WITHOUT knowing the fill.
-
-// ===========================================================================
-// The strip — row 1 coloured blocks, row 2 position numbers
-// ===========================================================================
-
-class _CoachStrip extends StatefulWidget {
-  const _CoachStrip({
+/// Background is a near-white lavender wash rather than the app's usual glass:
+/// the coaches are pale pastels and need a quiet, opaque surface to read against.
+/// A blurred translucent surface put whatever was behind it — including the
+/// aurora mesh's saturated blobs — directly underneath a #E8E9EC carriage.
+class _RakeCard extends StatelessWidget {
+  const _RakeCard({
+    required this.trainNumber,
+    required this.trainName,
     required this.position,
     required this.onSelect,
+    this.stationName,
+    this.stationCode,
     this.selectedIndex,
-    this.reportsByCoach = const {},
+    this.reportCounts = const <String, int>{},
   });
 
+  final String trainNumber;
+
+  /// Already run through [_trainTitle] by the caller.
+  final String trainName;
+
+  final String? stationName;
+  final String? stationCode;
   final CoachPosition position;
   final int? selectedIndex;
   final ValueChanged<int> onSelect;
-
-  /// Current crowdsourced reports keyed by upper-case coach code. Coaches with
-  /// nothing reported are absent, so a lookup miss means "no badge".
-  final Map<String, CoachReportSummary> reportsByCoach;
-
-  @override
-  State<_CoachStrip> createState() => _CoachStripState();
-}
-
-class _CoachStripState extends State<_CoachStrip> {
-  final ScrollController _scrollController = ScrollController();
-
-  @override
-  void initState() {
-    super.initState();
-    _maybeScrollToSelected();
-  }
-
-  @override
-  void didUpdateWidget(covariant _CoachStrip oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedIndex != widget.selectedIndex) {
-      _maybeScrollToSelected();
-    }
-  }
-
-  void _maybeScrollToSelected() {
-    if (widget.selectedIndex == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      final synthetic = !widget.position.engineKnown;
-      final itemIndex = widget.selectedIndex! + (synthetic ? 1 : 0);
-      final screenWidth = MediaQuery.of(context).size.width;
-      final target = (itemIndex * 67.0) - (screenWidth / 2) + 33.5;
-      _scrollController.animateTo(
-        target.clamp(0.0, _scrollController.position.maxScrollExtent),
-        duration: const Duration(milliseconds: 450),
-        curve: Curves.easeOutCubic,
-      );
-    });
-  }
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
+  final Map<String, int> reportCounts;
 
   @override
   Widget build(BuildContext context) {
     final g = context.glass;
-    final synthetic = !widget.position.engineKnown;
-    final total = widget.position.length + (synthetic ? 1 : 0);
 
-    return SizedBox(
-      height: 96,
-      child: Stack(
-        children: [
-          Positioned(
-            left: 0,
-            right: 0,
-            // MOVES WITH THE TILES, NECESSARILY. The rail reads as track only
-            // while it sits directly under the wheels. The list below is padded
-            // down by [_kStripTopHeadroom], so the same offset has to apply here —
-            // without it the rail stays at 63dp while the bogies drop to 72dp and
-            // the line crosses the car bodies instead of running beneath them.
-            top: _kStripTopHeadroom + _kBlockSlot - 3,
-            child: IgnorePointer(
-              child: Column(
-                children: [
-                  Container(height: 2, color: g.railRail.withValues(alpha: 0.55)),
-                  const SizedBox(height: 2),
-                  Row(
+    // Light: the spec's #F7F5FA. Dark: a lifted slate, so the pastel carriages
+    // still sit on a surface rather than floating on the mesh.
+    final surface =
+        g.isDark ? const Color(0xFF1B1E29) : const Color(0xFFF7F5FA);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(
+        decoration: BoxDecoration(
+          color: surface,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: g.border),
+        ),
+        padding: const EdgeInsets.fromLTRB(14, 16, 14, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      for (var i = 0; i < 40; i++) ...[
-                        Expanded(
-                          child: Container(
-                            height: 2,
-                            color: g.railTieIdle.withValues(alpha: 0.32),
+                      Text(
+                        '$trainNumber | $trainName',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.titleStrong.copyWith(
+                          color: g.textPrimary,
+                          fontSize: 22,
+                          height: 1.15,
+                        ),
+                      ),
+                      if (stationName != null && stationName!.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          stationName!.toUpperCase(),
+                          maxLines: 2,
+                          style: AppText.label.copyWith(
+                            color: g.textSecondary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.4,
+                            height: 1.2,
                           ),
                         ),
-                        const SizedBox(width: 6),
                       ],
                     ],
                   ),
+                ),
+                if (stationCode != null && stationCode!.isNotEmpty) ...[
+                  const SizedBox(width: 10),
+                  _PlatformPill(
+                    trainNumber: trainNumber,
+                    stationCode: stationCode!,
+                  ),
                 ],
-              ),
-            ),
-          ),
-          ListView.builder(
-            controller: _scrollController,
-            scrollDirection: Axis.horizontal,
-            // THE TOP-CLIPPING FIX, WIRED IN. A horizontal sliver hands each child
-            // a TIGHT cross-axis height, so this padding is the thing that
-            // actually moves the car bodies down out of the clip — see
-            // [_kStripTopHeadroom] for the measured geometry it is sized against.
-            // Taken out of the 10dp that was already dead at the bottom, so the
-            // strip stays 96dp and nothing else on the page moves.
-            padding: const EdgeInsets.only(
-              left: 16,
-              right: 16,
-              top: _kStripTopHeadroom,
-            ),
-            // AND THE GLOW STILL HAS TO ESCAPE. The headroom covers the hard
-            // elements — the nudged car body and its report badge — but the
-            // selection glow is a 26-blur/3-spread shadow whose visible tail is
-            // ~33dp, and reserving that would cost the strip a third of its
-            // height. A scrollable clips by default, which is what cut the glow
-            // off square along the top edge; the tile's own
-            // `Stack(clipBehavior: Clip.none)` never had a say in it.
-            clipBehavior: Clip.none,
-            itemCount: total,
-            itemBuilder: (context, i) {
-              if (synthetic && i == 0) return const _LocoBlock(number: null);
-
-              final index = synthetic ? i - 1 : i;
-              final coach = widget.position.coaches[index];
-              final isLast = i == total - 1;
-
-              if (coach.type == CoachType.engine) {
-                return _LocoBlock(number: coach.index + 1);
-              }
-              return _CoachTile(
-                coach: coach,
-                selected: widget.selectedIndex == index,
-                isLast: isLast,
-                onTap: () => widget.onSelect(index),
-                reportCount:
-                    widget.reportsByCoach[coach.code.toUpperCase()]?.total ?? 0,
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The loco graphic at the leading edge.
-///
-/// Wider than a coach block and asymmetrically rounded so it reads as a nose
-/// rather than another carriage. Blue body with an amber lamp, matching the
-/// reference's loco colouring.
-class _LocoBlock extends StatelessWidget {
-  const _LocoBlock({required this.number});
-
-  /// Present only when the sequence actually listed an engine.
-  final int? number;
-
-  @override
-  Widget build(BuildContext context) {
-    final g = context.glass;
-    return MediaQuery.withClampedTextScaling(
-      // Same ceiling as a carriage: this block shares the 58dp body and the 14dp
-      // number slot beneath it. See [_kStripMaxTextScale].
-      maxScaleFactor: _kStripMaxTextScale,
-      child: SizedBox(
-        width: 76,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Same fixed slot as a carriage, so the loco's roofline lines up with
-          // the train behind it.
-          SizedBox(
-            height: _kBlockSlot,
-            child: Center(
-              child: Semantics(
-                label: 'Locomotive, front of the train as shown',
-                child: Container(
-                  height: 58,
-                  decoration: BoxDecoration(
-                // Three stops, not two. With a plain two-stop ramp the amber was
-                // pure only at the very left edge and had blended away within
-                // ~15px, so the loco read as a blue block with amber trim. Holding
-                // amber solid for the first third makes it read as a two-tone
-                // loco, like the reference.
-                gradient: const LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: [
-                    GlassTheme.railAmber,
-                    GlassTheme.railAmber,
-                    GlassTheme.accentBlue,
-                  ],
-                  stops: [0.0, 0.34, 0.62],
-                ),
-                // Nose on the leading edge. The trailing edge now carries a small
-                // radius too, matching the coupling gap the carriages adopted —
-                // it was square so the loco could sit flush against car one.
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(26),
-                  bottomLeft: Radius.circular(26),
-                  topRight: Radius.circular(9),
-                  bottomRight: Radius.circular(9),
-                ),
-              ),
-                  child: const Center(
-                    child: Icon(Icons.train_rounded,
-                        size: 26, color: Colors.white),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          SizedBox(
-            height: 14,
-            child: number == null
-                ? null
-                : Text(
-                    '$number',
-                    style: AppText.label
-                        .copyWith(color: g.textMuted, fontSize: 11),
-                  ),
-          ),
-        ],
-      ),
-      ),
-    );
-  }
-}
-
-/// The body of one carriage: roof sheen, window band, underframe, wheels.
-///
-/// The three bands are what make a coloured chip read as rolling stock. All of
-/// them are derived from the single type fill rather than added as new colours, so
-/// a car is still unambiguously its type colour.
-class _CarBody extends StatelessWidget {
-  const _CarBody({
-    required this.fill,
-    required this.radius,
-    required this.selected,
-    required this.coachType,
-    required this.code,
-  });
-
-  final Color fill;
-  final BorderRadius radius;
-  final bool selected;
-  final CoachType coachType;
-  final String code;
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = _inkOn(fill);
-    final dark = HSLColor.fromColor(fill);
-    // The underframe: the same hue dropped in lightness. Reads as the shadowed
-    // solebar and bogies under the body side.
-    final under = dark
-        .withLightness((dark.lightness * 0.62).clamp(0.0, 1.0))
-        .toColor();
-
-    return Container(
-      height: 58,
-      // MUST be explicit. Without it the Container hugs its Column child, because
-      // a Column gives its children LOOSE cross-axis constraints — every car then
-      // collapses to roughly label width and the strip renders as narrow capsules
-      // rather than carriages.
-      width: double.infinity,
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          // Roof catches the light, body sits at the true type colour, solebar
-          // falls away. Stops are tight at the top so the sheen reads as a roof
-          // rather than a wash over the whole car.
-          colors: [
-            HSLColor.fromColor(fill)
-                .withLightness((dark.lightness * 1.22).clamp(0.0, 0.86))
-                .toColor(),
-            fill,
-            fill,
-            under,
-          ],
-          stops: const [0.0, 0.20, 0.74, 1.0],
-        ),
-        border: selected
-            ? Border.all(color: Colors.white, width: 2)
-            : Border.all(color: Colors.white.withValues(alpha: 0.14), width: 1),
-      ),
-      // THE CARD IS A FIXED 58dp BOX AND ITS CONTENT MUST NOT OUTGROW IT.
-      //
-      // The column is icon 15 + 2 + label + 3 + bogies 3, and only the label
-      // scales with the system font setting. Past a point the column is taller
-      // than the box, and because it is centre-aligned the excess is split — so
-      // the icon is cut off the TOP and the bogies off the bottom, which is how
-      // this was reported.
-      //
-      // The ceiling that prevents it is applied once per tile, at
-      // [_kStripMaxTextScale], rather than here: the index badge below this card
-      // and the loco's number are the same fixed-height trap, and one wrapper is
-      // harder to forget than three.
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          coachTypeIcon(coachType, color: ink.withValues(alpha: 0.92), size: 15),
-          const SizedBox(height: 2),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Text(
-              code,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.visible,
-              style: AppText.label.copyWith(
-                color: ink,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          const SizedBox(height: 3),
-          // Bogies. Two per car, inset from the ends like the real thing.
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              for (var i = 0; i < 2; i++)
-                Container(
-                  width: 12,
-                  height: 3,
-                  decoration: BoxDecoration(
-                    color: ink.withValues(alpha: 0.30),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CoachTile extends StatelessWidget {
-  const _CoachTile({
-    required this.coach,
-    required this.selected,
-    required this.isLast,
-    required this.onTap,
-    this.reportCount = 0,
-  });
-
-  final CoachInfo coach;
-  final bool selected;
-  final bool isLast;
-  final VoidCallback onTap;
-
-  /// Current crowdsourced reports for this coach. Zero draws no badge at all.
-  final int reportCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final g = context.glass;
-    const radius = BorderRadius.all(Radius.circular(9));
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Semantics(
-        button: true,
-        selected: selected,
-        label: coach.fullLabel,
-        child: Padding(
-          padding: EdgeInsets.only(right: isLast ? 0 : 5),
-          child: MediaQuery.withClampedTextScaling(
-            // One ceiling for the whole tile: the 58dp car body, the 14dp index
-            // badge under it, and any label either of them holds. See
-            // [_kStripMaxTextScale].
-            maxScaleFactor: _kStripMaxTextScale,
-            child: SizedBox(
-              width: 62,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  height: _kBlockSlot,
-                  child: Center(
-                    child: AnimatedScale(
-                      scale: selected ? 1.07 : 1.0,
-                      duration: const Duration(milliseconds: 160),
-                      curve: Curves.easeOutCubic,
-                      child: AnimatedSlide(
-                        offset: Offset(0, selected ? -0.055 : 0),
-                        duration: const Duration(milliseconds: 160),
-                        curve: Curves.easeOutCubic,
-                        // Stacked so the badge floats over the block's corner
-                        // without taking layout space — the strip's geometry is
-                        // depended on by _maybeScrollToSelected's 67px stride and
-                        // by the golden tests, and must not shift.
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                borderRadius: radius,
-                                boxShadow: selected
-                                    ? [
-                                        BoxShadow(
-                                          color: GlassTheme.accentIndigo
-                                              .withValues(alpha: 0.70),
-                                          blurRadius: 10,
-                                          spreadRadius: 0,
-                                        ),
-                                        BoxShadow(
-                                          color: GlassTheme.accentIndigo
-                                              .withValues(alpha: 0.34),
-                                          blurRadius: 26,
-                                          spreadRadius: 3,
-                                        ),
-                                      ]
-                                    : [
-                                        BoxShadow(
-                                          color: Colors.black.withValues(
-                                              alpha: g.isDark ? 0.45 : 0.16),
-                                          blurRadius: 6,
-                                          offset: const Offset(0, 2),
-                                        ),
-                                      ],
-                              ),
-                              child: _CarBody(
-                                fill: _stripFill(_fillFor(coach.type, g), g),
-                                radius: radius,
-                                selected: selected,
-                                coachType: coach.type,
-                                code: coach.code,
-                              ),
-                            ),
-                            if (reportCount > 0)
-                              Positioned(
-                                top: -5,
-                                right: -5,
-                                child: CoachReportBadge(count: reportCount),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                SizedBox(
-                  height: 14,
-                  child: Container(
-                    width: 16,
-                    height: 14,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: selected
-                          ? GlassTheme.accentIndigo
-                          : g.fill.withValues(alpha: g.isDark ? 0.16 : 0.42),
-                      border: Border.all(
-                        color: selected
-                            ? GlassTheme.accentIndigo
-                            : g.border.withValues(alpha: 0.30),
-                        width: 1,
-                      ),
-                    ),
-                    child: Text(
-                      '${coach.index + 1}',
-                      style: AppText.label.copyWith(
-                        color: selected ? Colors.white : g.textMuted,
-                        fontSize: 9,
-                        fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
               ],
             ),
+            const SizedBox(height: 18),
+            CoachGrid(
+              position: position,
+              selectedIndex: selectedIndex,
+              onSelect: onSelect,
+              reportsByCoach: reportCounts,
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
+
+/// `PF #5` when the platform is actually known, `PF TBA` when it is not.
+///
+/// NEVER FABRICATES A NUMBER. [stationPlatformProvider] returns null whenever the
+/// platform genuinely isn't published, and a wrong platform sends someone to the
+/// other end of a station — so the unknown case says so. Same treatment as the
+/// pill on the live-tracking station rows, deliberately, so the two cannot drift
+/// into disagreeing about the same stop.
+class _PlatformPill extends ConsumerWidget {
+  const _PlatformPill({required this.trainNumber, required this.stationCode});
+
+  final String trainNumber;
+  final String stationCode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final g = context.glass;
+    final pf = ref.watch(stationPlatformProvider(
+      PlatformQuery(trainNumber: trainNumber, stationCode: stationCode),
+    ));
+
+    final text = pf.when(
+      loading: () => 'PF …',
+      error: (_, _) => 'PF TBA',
+      data: (v) => (v == null || v.isEmpty) ? 'PF TBA' : 'PF #$v',
+    );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: GlassTheme.accentBlue.withValues(alpha: g.isDark ? 0.24 : 0.13),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: AppText.label.copyWith(
+          color: g.isDark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8),
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+/// Where the coach with accessible seating sits in the rake.
+///
+/// STATES THE POSITION, NOT A GUARANTEE. The `SLRD` code is recorded in the
+/// legend at [CoachConfidence.likely] precisely because reading the trailing `D`
+/// as Divyangjan is inference, not published fact — so this names where the SLRD
+/// is and lets the surrounding disclaimer cover the rest. It must not promise a
+/// confirmed accessible compartment to someone who needs one.
+///
+/// Renders nothing when the rake has no SLRD, rather than an empty state.
+class _AccessibleSeatingRow extends StatelessWidget {
+  const _AccessibleSeatingRow({required this.position});
+
+  final CoachPosition position;
+
+  @override
+  Widget build(BuildContext context) {
+    final g = context.glass;
+    final idx = position.coaches.indexWhere(
+      (c) => c.code.toUpperCase() == 'SLRD',
+    );
+    if (idx == -1) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Row(
+        children: [
+          Icon(Icons.accessible_rounded, size: 17, color: g.textSecondary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Accessible seating coach (SLRD) usually at position ${idx + 1}',
+              style: AppText.label
+                  .copyWith(color: g.textSecondary, fontSize: 12.5),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 
 // ===========================================================================
 // Berth breakdown & Grid
@@ -1350,7 +881,7 @@ class _BerthGrid extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'LOCATED BERTH #${highlightBerth} (${BerthBay.positionOf(highlightBerth!)?.label ?? ''}) IN ${coach.code}',
+                      'LOCATED BERTH #$highlightBerth (${BerthBay.positionOf(highlightBerth!)?.label ?? ''}) IN ${coach.code}',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12.5,

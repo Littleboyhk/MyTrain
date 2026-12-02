@@ -9,12 +9,15 @@ import '../data/crowd_position_service.dart';
 import '../data/destination_alarm_service.dart';
 import '../data/offline/cell_observation_service.dart';
 import '../data/offline/offline_tracking_controller.dart';
+import '../data/offline/cached_route.dart';
+import '../data/offline/route_cache_store.dart';
 import '../data/speedometer_service.dart';
 import '../data/tracking_controller.dart';
 import '../data/train_status_service.dart';
 import '../l10n/app_localizations.dart';
 import '../models/tracking_state.dart';
 import '../models/train_summary.dart';
+import '../models/journey.dart';
 import '../theme/app_theme.dart';
 import '../theme/glass_theme.dart';
 import '../theme/motion.dart';
@@ -42,6 +45,9 @@ import '../widgets/next_mile_transit_card.dart';
 import '../widgets/emergency_sheet.dart';
 import '../widgets/sos_button.dart';
 import 'coach_position_screen.dart';
+import 'offline_journey_packs_screen.dart';
+import '../widgets/offline_journey_pack_card.dart';
+import '../widgets/three_d/three_d_view_slot.dart';
 
 /// Height of the floating [BottomActionBar], measured from the bottom of the
 /// screen excluding the system inset. Anything floated over the track has to
@@ -85,10 +91,10 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
   String get _trainNumber => widget.train?.number ?? '';
 
   TrackingArgs get _trackingArgs => TrackingArgs(
-        trainNumber: _trainNumber,
-        date: _journeyDate,
-        train: widget.train,
-      );
+    trainNumber: _trainNumber,
+    date: _journeyDate,
+    train: widget.train,
+  );
 
   String get _journeyDate {
     final d = (_selectedDay >= 0 && _selectedDay < _days.length)
@@ -127,8 +133,11 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
         // auto-prompt; sharing is still available from the action bar.
         if (!ref.read(appSettingsProvider).suggestInsideTrain) return;
         _promptShown = true;
-        showInsideTrainSheet(context,
-            trainNumber: _trainNumber, date: _journeyDate);
+        showInsideTrainSheet(
+          context,
+          trainNumber: _trainNumber,
+          date: _journeyDate,
+        );
       });
     });
   }
@@ -151,8 +160,10 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
   /// would park the train underneath it.
   double _scrollTargetFor(double markerOffset, ScrollPosition position) {
     final leadIn = MediaQuery.paddingOf(context).top + 56 + 24;
-    return (markerOffset - leadIn)
-        .clamp(position.minScrollExtent, position.maxScrollExtent);
+    return (markerOffset - leadIn).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
   }
 
   /// One-shot: bring the train into view on the first live build.
@@ -251,10 +262,10 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
     _sourceLabel = (state is TrackingReady && state.isOfflinePosition)
         ? 'Offline · GPS'
         : (verified != null && verified.isFresh)
-            ? 'Crowd-verified'
-            : (state is TrackingReady && state.live)
-                ? 'Real-Time API'
-                : 'Timetable Schedule';
+        ? 'Crowd-verified'
+        : (state is TrackingReady && state.live)
+        ? 'Real-Time API'
+        : 'Timetable Schedule';
 
     ref.listen<CrowdSharingState>(crowdSharingProvider, (prev, next) {
       final reason = next.autoOffReason;
@@ -354,7 +365,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
                 child: SharingIndicator(
                   label: sharing.mode == CrowdMode.gps
                       ? 'Sharing · GPS'
-                          '${sharing.speedKmh != null ? ' · ${sharing.speedKmh!.round()} km/h' : ''}'
+                            '${sharing.speedKmh != null ? ' · ${sharing.speedKmh!.round()} km/h' : ''}'
                       : 'Sharing location',
                   onTap: () => ref.read(crowdSharingProvider.notifier).stop(),
                 ),
@@ -410,7 +421,9 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
     int idx = -1;
     for (int i = 0; i < _days.length; i++) {
       final d = _days[i];
-      if (d.year == pickedDate.year && d.month == pickedDate.month && d.day == pickedDate.day) {
+      if (d.year == pickedDate.year &&
+          d.month == pickedDate.month &&
+          d.day == pickedDate.day) {
         idx = i;
         break;
       }
@@ -433,9 +446,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
   ) {
     switch (state) {
       case TrackingLoading():
-        return const [
-          SliverToBoxAdapter(child: SkeletonTimeline()),
-        ];
+        return const [SliverToBoxAdapter(child: SkeletonTimeline())];
 
       // DATA INTEGRITY: no trustworthy route for this train, so we show an
       // honest message instead of substituting another train's timeline.
@@ -452,8 +463,11 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.route_rounded,
-                      size: 46, color: context.glass.textMuted),
+                  Icon(
+                    Icons.route_rounded,
+                    size: 46,
+                    color: context.glass.textMuted,
+                  ),
                   const SizedBox(height: 18),
                   Text(
                     L10n.of(context).routeUnavailableTitle,
@@ -476,7 +490,9 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
                     onTap: controller.reacquire,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 12),
+                        horizontal: 20,
+                        vertical: 12,
+                      ),
                       decoration: BoxDecoration(
                         gradient: GlassTheme.accent,
                         borderRadius: BorderRadius.circular(999),
@@ -507,10 +523,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
           ),
           SliverFillRemaining(
             hasScrollBody: false,
-            child: SignalLostState(
-              since: since,
-              onRetry: controller.reacquire,
-            ),
+            child: SignalLostState(since: since, onRetry: controller.reacquire),
           ),
         ];
 
@@ -524,6 +537,16 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
           ),
           SliverToBoxAdapter(
             child: JourneyHeroCard(state: state, sourceLabel: _sourceLabel),
+          ),
+          SliverToBoxAdapter(
+            child: ThreeDViewSlot(state: state),
+          ),
+          SliverToBoxAdapter(
+            child: OfflineJourneyPackCard(
+              journey: state.journey,
+              journeyDate: _journeyDate,
+              onTap: () => _openOfflinePack(state.journey),
+            ),
           ),
           SliverToBoxAdapter(child: _OfflineNotice(trainKey: _trainKey)),
           SliverToBoxAdapter(child: _sectionLabel(state)),
@@ -548,9 +571,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
               destinationStationCode: state.journey.destination.code,
             ),
           ),
-          SliverToBoxAdapter(
-            child: SizedBox(height: 104 + bottomInset),
-          ),
+          SliverToBoxAdapter(child: SizedBox(height: 104 + bottomInset)),
         ];
     }
   }
@@ -607,11 +628,21 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
   /// this costs no network request.
   void _onCoach() {
     Haptics.tap();
-    final journey = switch (ref.read(trackingProvider(_trackingArgs))) {
+    final state = ref.read(trackingProvider(_trackingArgs));
+    final journey = switch (state) {
       TrackingReady(:final journey) => journey,
       TrackingNoSignal(:final journey) => journey,
       _ => null,
     };
+
+    // The stop the coach order is about to be read at, for the screen's header.
+    //
+    // Taken from the tracking state already in hand, so this costs no fetch —
+    // `nextStop` is derived from the journey. Only TrackingReady has a live
+    // position to derive it from; on the no-signal path the header falls back to
+    // the train line alone rather than naming a stop we cannot place the train
+    // against.
+    final stop = state is TrackingReady ? state.nextStop : null;
 
     Navigator.of(context).push(
       CupertinoPageRoute(
@@ -622,7 +653,23 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
           // Scopes the crowdsourced coach reports. Without it they stay hidden,
           // because the same train number is a different rake tomorrow.
           journeyDate: _journeyDate,
+          stationName: stop?.name,
+          stationCode: stop?.code,
         ),
+      ),
+    );
+  }
+
+  Future<void> _openOfflinePack(Journey journey) async {
+    Haptics.tap();
+    final route = await backfillCoordinates(
+      CachedRoute.fromJourney(journey: journey, journeyDate: _journeyDate),
+    );
+    await ref.read(offlineRouteStoreProvider).saveRoute(route);
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => OfflineJourneyPacksScreen(initialRoute: route),
       ),
     );
   }
@@ -654,7 +701,9 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
 
   void _onShare() {
     Haptics.confirm();
-    ref.read(crowdSharingProvider.notifier).start(
+    ref
+        .read(crowdSharingProvider.notifier)
+        .start(
           trainNumber: _trainNumber,
           date: _journeyDate,
           mode: CrowdMode.gps,
@@ -716,7 +765,8 @@ class _SpeedometerOverlay extends ConsumerStatefulWidget {
   const _SpeedometerOverlay();
 
   @override
-  ConsumerState<_SpeedometerOverlay> createState() => _SpeedometerOverlayState();
+  ConsumerState<_SpeedometerOverlay> createState() =>
+      _SpeedometerOverlayState();
 }
 
 class _SpeedometerOverlayState extends ConsumerState<_SpeedometerOverlay> {
@@ -737,12 +787,14 @@ class _SpeedometerOverlayState extends ConsumerState<_SpeedometerOverlay> {
       AsyncData(:final value) => value,
       _ => null,
     };
-    final stale = async.hasError ||
+    final stale =
+        async.hasError ||
         (sample != null &&
-            DateTime.now().difference(sample.at) >
-                const Duration(seconds: 12));
+            DateTime.now().difference(sample.at) > const Duration(seconds: 12));
 
-    final kmhText = sample?.kmh != null ? '${sample!.kmh.round()} km/h' : '0 km/h';
+    final kmhText = sample?.kmh != null
+        ? '${sample!.kmh.round()} km/h'
+        : '0 km/h';
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 250),
@@ -757,7 +809,10 @@ class _SpeedometerOverlayState extends ConsumerState<_SpeedometerOverlay> {
                 blurSigma: 18,
                 strong: true,
                 glow: true,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -888,9 +943,11 @@ class _OfflineNotice extends ConsumerWidget {
     if (deadReckoning.isActive) {
       return OfflineNoticeCard(
         icon: Icons.navigation_rounded,
-        message: 'Dead-Reckoning Active · ~${deadReckoning.distanceGainedKm.toStringAsFixed(1)} km extrapolated offline',
+        message:
+            'Dead-Reckoning Active · ~${deadReckoning.distanceGainedKm.toStringAsFixed(1)} km extrapolated offline',
         actionLabel: 'Stop',
-        onAction: () => ref.read(deadReckoningProvider.notifier).stopDeadReckoning(),
+        onAction: () =>
+            ref.read(deadReckoningProvider.notifier).stopDeadReckoning(),
       );
     }
 
@@ -947,10 +1004,7 @@ class _OfflineNotice extends ConsumerWidget {
         );
 
       case OfflineStage.arrived:
-        return OfflineNoticeCard(
-          icon: Icons.flag_rounded,
-          message: message,
-        );
+        return OfflineNoticeCard(icon: Icons.flag_rounded, message: message);
 
       // Running states speak through the pill, not a card.
       case OfflineStage.idle:

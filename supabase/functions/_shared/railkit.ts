@@ -1,32 +1,28 @@
 // RailKit client for Supabase Edge Functions (Deno runtime).
 //
 // TRANSPORT: direct REST over `fetch`, against the documented endpoints at
-// https://railkit-api.rajivdubey.dev with an `x-api-key` header.
+// https://api.railkit.in with an `x-api-key` header.
 //
-// WHY NOT THE npm SDK. This file previously imported `npm:railkit@4.0.1`, which
-// Deno resolves through its Node compatibility layer. That worked but carried two
-// standing liabilities: the `npm:` specifier is a known source of Deno Deploy
-// resolution failures, and the SDK's own argument handling was already causing
-// trouble — a third argument to `searchTrainBetweenStations` returned HTTP 502
-// "SDK signature mismatch" (see the note in search-trains/index.ts). The REST
-// endpoints are plain HTTP GETs, which Deno does natively, so both problems
-// disappear along with the dependency.
+// WHY REST. The app previously depended on the npm SDK, but the documented REST
+// routes are plain HTTP GETs that Deno supports natively. Keeping this client
+// dependency-free also makes the deployed transport match the current docs
+// exactly and avoids SDK/runtime resolution drift.
 //
-// WHAT DID NOT CHANGE. Only the transport. The cache-first flow, the TTLs, the
-// monthly budget guard, `unwrap()` and the error taxonomy below are all exactly
-// as they were, because they operate on the response payload rather than on how
-// it was fetched.
+// The cache-first flow, monthly budget guard, `unwrap()` and error taxonomy remain
+// server-side responsibilities; endpoint paths and date forwarding are defined
+// below from the current REST contract.
 //
 // BUDGET. Every path here is cache-first; only a true cache miss spends a
 // request, and each real call is logged + counted. The monthly ceiling is
 // [RAILKIT_MONTHLY_LIMIT], read from the `RAILKIT_MONTHLY_LIMIT` secret and
 // defaulting to the Enterprise allowance of 10,000/month. It used to be a
-// hardcoded 50 from the free tier, which silently capped live tracking at 50
-// requests a month on a 10,000-request account.
+// hardcoded 50 from an older free-tier assumption, which silently capped live
+// tracking on accounts with a larger allowance.
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { allowRateLimit } from "./security.ts";
 
-/// Documented base URL. No trailing slash — every path below starts with one.
-const BASE_URL = "https://railkit-api.rajivdubey.dev";
+/// Documented REST base URL. No trailing slash — every path below starts with one.
+export const RAILKIT_BASE_URL = "https://api.railkit.in";
 
 /// Upstream calls are bounded so a hung connection cannot hold an Edge Function
 /// open until the platform kills it. The SDK had no timeout of its own.
@@ -169,7 +165,11 @@ export function classify400(message: string): RailKitCode {
   return "validation";
 }
 
-function httpError(status: number, payload: unknown, raw: string): RailKitError {
+function httpError(
+  status: number,
+  payload: unknown,
+  raw: string,
+): RailKitError {
   // deno-lint-ignore no-explicit-any
   const p = payload as any;
   const message = String(
@@ -217,7 +217,7 @@ async function request(path: string): Promise<unknown> {
 
     let res: Response;
     try {
-      res = await fetch(`${BASE_URL}${path}`, {
+      res = await fetch(`${RAILKIT_BASE_URL}${path}`, {
         method: "GET",
         headers: {
           "x-api-key": currentKey,
@@ -253,7 +253,10 @@ async function request(path: string): Promise<unknown> {
     if (!res.ok) {
       const err = httpError(res.status, payload, raw);
       lastErr = err;
-      if ((res.status === 429 || res.status === 401 || res.status === 403) && i < attempts - 1) {
+      if (
+        (res.status === 429 || res.status === 401 || res.status === 403) &&
+        i < attempts - 1
+      ) {
         continue;
       }
       throw err;
@@ -270,7 +273,8 @@ async function request(path: string): Promise<unknown> {
     return payload;
   }
 
-  throw lastErr ?? new RailKitError("unknown", "All RailKit API keys exhausted", 502);
+  throw lastErr ??
+    new RailKitError("unknown", "All RailKit API keys exhausted", 502);
 }
 
 /// Path segments come from user input (station codes, train numbers, PNRs), so
@@ -307,8 +311,11 @@ export function normalizeError(err: unknown): RailKitError {
   if (m.includes("valid") || m.includes("required") || m.includes("format")) {
     // Same split as [httpError]: a transient refusal that happens to contain one
     // of those words is not a validation failure.
-    return new RailKitError(classify400(msg), msg || "Validation error",
-      classify400(msg) === "upstream_unavailable" ? 503 : 400);
+    return new RailKitError(
+      classify400(msg),
+      msg || "Validation error",
+      classify400(msg) === "upstream_unavailable" ? 503 : 400,
+    );
   }
   // A thrown value that reads as a transient refusal, with none of the validation
   // keywords above.
@@ -318,52 +325,111 @@ export function normalizeError(err: unknown): RailKitError {
   return new RailKitError("unknown", msg || "Unknown RailKit error", 502);
 }
 
-/// Thin wrappers over the four documented endpoints the app uses.
+/// Thin wrappers over the documented endpoints the app uses.
 ///
-/// NOTE: RailKit dates are `DD-MM-YYYY` (e.g. `/api/trackTrain/12345/28-03-2026`);
-/// `trackTrain` also accepts the literal `today`. Callers pass that format — see
-/// [toRailkitDate] for the conversion from the app's ISO dates.
+/// RailKit dates are `DD-MM-YYYY` (for example `24-10-2026`). Callers pass that
+/// format — see [toRailkitDate] for the conversion from the app's ISO dates.
 ///
-/// The signatures are unchanged from the SDK-backed version, so every call site
-/// works untouched.
-export const rk = {
-  /// GET /api/searchTrainBetweenStations/:from/:to?date=DD-MM-YYYY
+/// The path builders are exported separately so the REST contract can be tested
+/// without spending a live API request.
+export const railkitPaths = {
   search: (from: string, to: string, date?: string) =>
-    request(
-      `/api/searchTrainBetweenStations/${seg(from)}/${seg(to)}` +
-        (date ? `?date=${encodeURIComponent(date.trim())}` : ""),
-    ),
-
-  /// GET /api/trackTrain/:trainNumber/:date
+    `/api/v1/trains/between/${seg(from)}/${seg(to)}` +
+    (date ? `?date=${encodeURIComponent(date.trim())}` : ""),
   track: (trainNumber: string, date: string) =>
-    request(`/api/trackTrain/${seg(trainNumber)}/${seg(date)}`),
-
-  /// GET /api/checkPNRStatus/:pnr
-  pnr: (pnr: string) => request(`/api/checkPNRStatus/${seg(pnr)}`),
-
-  /// GET /api/getTrainInfo/:trainNumber
-  trainInfo: (trainNumber: string) =>
-    request(`/api/getTrainInfo/${seg(trainNumber)}`),
-
-  /// GET /api/getAvailability/:trainNumber/:from/:to/:date/:classCode/:quota
-  getAvailability: (trainNumber: string, from: string, to: string, date: string, classCode: string, quota: string) =>
-    request(`/api/getAvailability/${seg(trainNumber)}/${seg(from)}/${seg(to)}/${seg(date)}/${seg(classCode)}/${seg(quota)}`),
-
-  /// GET /api/liveAtStation/:stationCode?hours=4
+    `/api/v1/trains/${seg(trainNumber)}/live/${seg(date)}`,
+  pnr: (pnr: string) => `/api/v1/pnr/${seg(pnr)}`,
+  trainInfo: (trainNumber: string) => `/api/v1/trains/${seg(trainNumber)}/info`,
+  getAvailability: (
+    trainNumber: string,
+    from: string,
+    to: string,
+    date: string,
+    classCode: string,
+    quota: string,
+  ) =>
+    `/api/v1/seats/${seg(trainNumber)}/${seg(from)}/${seg(to)}/` +
+    `${seg(date)}/${seg(classCode)}/${seg(quota)}`,
   liveAtStation: (stationCode: string, hours?: number) =>
-    request(`/api/liveAtStation/${seg(stationCode)}` + (hours ? `?hours=${hours}` : "")),
-
-  /// GET /api/fareLookup/:trainNumber/:from/:to/:date/:classCode/:quota
-  fareLookup: (trainNumber: string, from: string, to: string, date: string, classCode?: string, quota?: string) =>
-    request(`/api/fareLookup/${seg(trainNumber)}/${seg(from)}/${seg(to)}/${seg(date)}/${seg(classCode ?? "SL")}/${seg(quota ?? "GN")}`),
-
-  /// GET /api/trainHistory/:trainNumber/:date
+    `/api/v1/stations/${seg(stationCode)}/live` +
+    (hours == null ? "" : `?hrs=${encodeURIComponent(String(hours))}`),
+  fareLookup: (
+    trainNumber: string,
+    from: string,
+    to: string,
+    date: string,
+    classCode: string,
+    quota: string,
+  ) =>
+    `/api/v1/fare/${seg(trainNumber)}/${seg(date)}/${seg(from)}/` +
+    `${seg(to)}/${seg(classCode)}/${seg(quota)}`,
   trainHistory: (trainNumber: string, date: string) =>
-    request(`/api/trainHistory/${seg(trainNumber)}/${seg(date)}`),
+    `/api/v1/trains/${seg(trainNumber)}/history/${seg(date)}`,
+  cancelList: () => `/api/v1/trains/cancelled`,
+} as const;
 
-  /// GET /api/cancelList?date=DD-MM-YYYY
-  cancelList: (date?: string) =>
-    request(`/api/cancelList` + (date ? `?date=${encodeURIComponent(date.trim())}` : "")),
+export const rk = {
+  /// GET /api/v1/trains/between/:fromStnCode/:toStnCode?date=DD-MM-YYYY
+  search: (from: string, to: string, date?: string) =>
+    request(railkitPaths.search(from, to, date)),
+
+  /// GET /api/v1/trains/:trainNumber/live/:date
+  track: (trainNumber: string, date: string) =>
+    request(railkitPaths.track(trainNumber, date)),
+
+  /// GET /api/v1/pnr/:pnr
+  pnr: (pnr: string) => request(railkitPaths.pnr(pnr)),
+
+  /// GET /api/v1/trains/:trainNumber/info
+  trainInfo: (trainNumber: string) =>
+    request(railkitPaths.trainInfo(trainNumber)),
+
+  /// GET /api/v1/seats/:trainNo/:fromStnCode/:toStnCode/:date/:coach/:quota
+  getAvailability: (
+    trainNumber: string,
+    from: string,
+    to: string,
+    date: string,
+    classCode: string,
+    quota: string,
+  ) =>
+    request(railkitPaths.getAvailability(
+      trainNumber,
+      from,
+      to,
+      date,
+      classCode,
+      quota,
+    )),
+
+  /// GET /api/v1/stations/:stnCode/live?hrs=2|4|8
+  liveAtStation: (stationCode: string, hours?: number) =>
+    request(railkitPaths.liveAtStation(stationCode, hours)),
+
+  /// GET /api/v1/fare/:trainNo/:date/:fromStation/:toStation/:class/:quota
+  fareLookup: (
+    trainNumber: string,
+    from: string,
+    to: string,
+    date: string,
+    classCode = "SL",
+    quota = "GN",
+  ) =>
+    request(railkitPaths.fareLookup(
+      trainNumber,
+      from,
+      to,
+      date,
+      classCode,
+      quota,
+    )),
+
+  /// GET /api/v1/trains/:trainNo/history/:journeyDate
+  trainHistory: (trainNumber: string, date: string) =>
+    request(railkitPaths.trainHistory(trainNumber, date)),
+
+  /// GET /api/v1/trains/cancelled
+  cancelList: () => request(railkitPaths.cancelList()),
 };
 
 /// RailKit resolves (HTTP 200) with `{success:false, error:"..."}` instead of
@@ -417,11 +483,11 @@ export function toRailkitDate(isoDate: string): string {
   const parts = isoDate.trim().split("-");
   if (parts.length !== 3) return "today";
   const [y, m, d] = parts;
-  return `${d.padStart(2, '0')}-${m.padStart(2, '0')}-${y}`;
+  return `${d.padStart(2, "0")}-${m.padStart(2, "0")}-${y}`;
 }
 
 export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-export const TRAIN_NO = /^\d{3,6}$/;
+export const TRAIN_NO = /^\d{5}$/;
 
 /// The budget this SERVER will spend per calendar month.
 ///
@@ -474,8 +540,7 @@ export function railkitMonthlyLimit(): number {
 }
 
 /// Warn at 90% of whatever the budget is, rather than a second hardcoded number
-/// that has to be remembered when the limit moves — which is how 45 was left
-/// behind next to 50.
+/// that has to be remembered when the limit moves.
 export function railkitWarnAt(): number {
   return Math.max(1, Math.floor(railkitMonthlyLimit() * 0.9));
 }
@@ -499,7 +564,9 @@ export interface CachedResult<T> {
 }
 
 function monthKey(d = new Date()): string {
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  return `${d.getUTCFullYear()}-${
+    String(d.getUTCMonth() + 1).padStart(2, "0")
+  }`;
 }
 
 /// Thrown when the cache/usage schema is missing. We fail LOUD rather than
@@ -549,9 +616,28 @@ export async function cachedCall<T>(opts: {
   cacheKey: string;
   ttlSeconds: number;
   run: () => Promise<T>;
+  /** Hashed caller address. Public callers are rate-limited before cache work. */
+  requestKey?: string;
 }): Promise<CachedResult<T>> {
-  const { db, method, cacheKey, ttlSeconds, run } = opts;
+  const { db, method, cacheKey, ttlSeconds, run, requestKey } = opts;
   const month = monthKey();
+
+  if (requestKey) {
+    const allowed = await allowRateLimit(
+      db,
+      `railkit:${method}`,
+      requestKey,
+      60,
+      60,
+    );
+    if (!allowed) {
+      throw new RailKitError(
+        "quota_exceeded",
+        "Too many requests. Please try again later.",
+        429,
+      );
+    }
+  }
 
   // 1) Fresh cache hit — no request spent.
   const { data: cachedRow, error: cacheErr } = await db
@@ -574,7 +660,12 @@ export async function cachedCall<T>(opts: {
     return {
       data: cachedRow!.response_json as T,
       cached: true,
-      usage: { month, count, limit: railkitMonthlyLimit(), warn: count >= railkitWarnAt() },
+      usage: {
+        month,
+        count,
+        limit: railkitMonthlyLimit(),
+        warn: count >= railkitWarnAt(),
+      },
     };
   }
 
@@ -586,7 +677,12 @@ export async function cachedCall<T>(opts: {
       return {
         data: cachedRow!.response_json as T,
         cached: true,
-        usage: { month, count: currentCount, limit: railkitMonthlyLimit(), warn: true },
+        usage: {
+          month,
+          count: currentCount,
+          limit: railkitMonthlyLimit(),
+          warn: true,
+        },
       };
     }
     throw new RailKitError(
@@ -596,7 +692,41 @@ export async function cachedCall<T>(opts: {
     );
   }
 
-  // 3) Real request (cache miss + budget available).
+  // 3) Atomically reserve one budget unit BEFORE the upstream request. The old
+  // read-then-call-then-increment sequence allowed concurrent cache misses to
+  // overshoot the monthly ceiling.
+  const { data: reserved, error: reserveErr } = await db.rpc(
+    "railkit_try_reserve_usage",
+    { p_month: month, p_limit: railkitMonthlyLimit() },
+  );
+  if (reserveErr || typeof reserved !== "number") {
+    console.error(
+      "[railkit] USAGE RESERVATION FAILED — refusing an uncapped request:",
+      reserveErr?.message ?? "invalid reservation response",
+    );
+    throw new RailKitSchemaError("railkit_try_reserve_usage");
+  }
+  if (reserved < 0) {
+    if (hasCache) {
+      return {
+        data: cachedRow!.response_json as T,
+        cached: true,
+        usage: {
+          month,
+          count: railkitMonthlyLimit(),
+          limit: railkitMonthlyLimit(),
+          warn: true,
+        },
+      };
+    }
+    throw new RailKitError(
+      "quota_exceeded",
+      "Monthly RailKit request budget reached",
+      429,
+    );
+  }
+
+  // 4) Real request (cache miss + reserved budget).
   ensureConfigured();
   let result: T;
   try {
@@ -616,14 +746,19 @@ export async function cachedCall<T>(opts: {
       return {
         data: cachedRow!.response_json as T,
         cached: true,
-        usage: { month, count: currentCount, limit: railkitMonthlyLimit(), warn: true },
+        usage: {
+          month,
+          count: reserved,
+          limit: railkitMonthlyLimit(),
+          warn: true,
+        },
       };
     }
     throw e;
   }
 
-  // 4) Store cache + count + log the successful call. Failures here are logged
-  //    loudly: a silent miss would mean re-spending quota on every view.
+  // 5) Store cache + log the successful call. Failures here are logged loudly:
+  //    a silent miss would mean re-spending quota on every view.
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
   const { error: upsertErr } = await db.from("railkit_cache").upsert({
     cache_key: cacheKey,
@@ -639,16 +774,6 @@ export async function cachedCall<T>(opts: {
       upsertErr.message,
     );
   }
-  const { data: newCount, error: rpcErr } = await db.rpc(
-    "railkit_increment_usage",
-    { p_month: month },
-  );
-  if (rpcErr) {
-    console.error(
-      "[railkit] USAGE COUNTER FAILED — monthly budget guard is not tracking:",
-      rpcErr.message,
-    );
-  }
   await db.from("railkit_api_log").insert({
     month,
     method,
@@ -656,10 +781,15 @@ export async function cachedCall<T>(opts: {
     ok: true,
     status: 200,
   });
-  const count = typeof newCount === "number" ? newCount : currentCount + 1;
+  const count = reserved;
   return {
     data: result,
     cached: false,
-    usage: { month, count, limit: railkitMonthlyLimit(), warn: count >= railkitWarnAt() },
+    usage: {
+      month,
+      count,
+      limit: railkitMonthlyLimit(),
+      warn: count >= railkitWarnAt(),
+    },
   };
 }

@@ -51,7 +51,7 @@ Widget host({required bool dark, required String sequence, required String train
 /// Selects [code] whichever coach the screen opened on.
 ///
 /// WHY A SINGLE TAP IS NOT ENOUGH. `initState` opens with a coach already
-/// selected — the first non-engine, non-power-car vehicle, "purely so the strip
+/// selected — the first non-engine, non-power-car vehicle, "purely so the grid
 /// opens on something" — and `_select` TOGGLES. On the fixtures below that opening
 /// pick is the sleeper, so `tap(find.text('S1'))` DESELECTS it and no grid is
 /// drawn at all. Tapping [via] first parks the selection on another coach, so the
@@ -67,6 +67,24 @@ Future<void> selectCoach(
   await tester.pump(const Duration(milliseconds: 200));
   await tester.tap(find.text(code));
   await tester.pump(const Duration(milliseconds: 400));
+}
+
+/// Brings [code]'s tile into view before tapping it.
+///
+/// REPLACES A HORIZONTAL DRAG. The rake used to be a horizontally-scrolling strip
+/// of 67dp cars, so a coach a dozen vehicles in did not exist until it had been
+/// dragged into the viewport, and each of the tests below opened with a
+/// `dragUntilVisible(..., Offset(-90, 0))`. The grid lays every coach out at once,
+/// so the drag is gone.
+///
+/// `ensureVisible` rather than nothing at all: the tiles are all BUILT, but a
+/// 23-vehicle rake at 320dp is six rows, and on a short viewport the lower ones
+/// can still fall below the fold — where a tap would land on whatever is drawn
+/// over them. This scrolls the PAGE if needed and is a no-op when the tile is
+/// already on screen.
+Future<void> revealCoach(WidgetTester tester, String code) async {
+  await tester.ensureVisible(find.text(code));
+  await tester.pump(const Duration(milliseconds: 300));
 }
 
 void main() {
@@ -138,7 +156,7 @@ void main() {
       //
       // The legend names the class rather than leaving it unknown — `G` is
       // "AC 3-Tier (Garib Rath / Economy)", which is more use to a passenger
-      // reading the strip. So the grid is kept off these coaches by
+      // reading the grid. So the grid is kept off these coaches by
       // CoachBerthLayout.supported not listing 3E, NOT by the type being unknown.
       // Both assertions matter: the first is the reason, the second is the
       // outcome, and a future widening of `supported` would break them together.
@@ -216,9 +234,9 @@ void main() {
 
   group('16525 — the real sequence, on a phone-sized viewport', () {
     // Exactly what RailRadar returns for 16525 today. Note it has NO ENG token,
-    // so CoachPosition.orientation is unknown and _CoachStrip prepends a
-    // synthetic loco block — which shifts every list index by one. That offset is
-    // the first thing to suspect when a tap appears to do nothing.
+    // so CoachPosition.orientation is unknown and CoachGrid prepends a synthetic
+    // loco tile — which shifts every slot index by one. That offset is the first
+    // thing to suspect when a tap appears to do nothing.
     const real = 'LPR-GEN-GEN-A2-A1-H1-B5-B4-B3-B2-B1-M1-S7-S6-S5-S4-S3-S2-S1-'
         'GEN-GEN-SLRD';
 
@@ -249,16 +267,9 @@ void main() {
           host(dark: true, sequence: real, train: 'KSR Bengaluru Express'));
       await tester.pump(const Duration(milliseconds: 400));
 
-      // The strip scrolls horizontally and cars are 67pt wide with the coupling
-      // gap, so B3 is off-screen on a phone until dragged. dragUntilVisible
-      // rather than a fixed offset: the redesign changed car width and a tuned
-      // offset silently stopped landing on B3.
-      await tester.dragUntilVisible(
-        find.text('B3'),
-        find.byType(ListView).first,
-        const Offset(-90, 0),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
+      // B3 is the ninth vehicle. Under the strip it was off-screen until dragged;
+      // it is laid out from the first frame now.
+      await revealCoach(tester, 'B3');
 
       await tester.tap(find.text('B3'));
       await tester.pump(const Duration(milliseconds: 400));
@@ -278,14 +289,8 @@ void main() {
           host(dark: true, sequence: real, train: 'KSR Bengaluru Express'));
       await tester.pump(const Duration(milliseconds: 400));
 
-      // dragUntilVisible rather than a fixed offset: S5 is 16 blocks in, and a
-      // guessed drag distance overshot it.
-      await tester.dragUntilVisible(
-        find.text('S5'),
-        find.byType(ListView).first,
-        const Offset(-90, 0),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
+      // S5 is 16 vehicles in — row 4 of the grid.
+      await revealCoach(tester, 'S5');
 
       await tester.tap(find.text('S5'));
       await tester.pump(const Duration(milliseconds: 400));
@@ -307,12 +312,7 @@ void main() {
           host(dark: true, sequence: real, train: 'KSR Bengaluru Express'));
       await tester.pump(const Duration(milliseconds: 400));
 
-      await tester.dragUntilVisible(
-        find.text('B1'),
-        find.byType(ListView).first,
-        const Offset(-90, 0),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
+      await revealCoach(tester, 'B1');
       await tester.tap(find.text('B1'));
       await tester.pump(const Duration(milliseconds: 400));
 
@@ -334,12 +334,7 @@ void main() {
           host(dark: true, sequence: real, train: 'KSR Bengaluru Express'));
       await tester.pump(const Duration(milliseconds: 400));
 
-      await tester.dragUntilVisible(
-        find.text('B5'),
-        find.byType(ListView).first,
-        const Offset(-90, 0),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
+      await revealCoach(tester, 'B5');
       await tester.tap(find.text('B5'));
       await tester.pump(const Duration(milliseconds: 400));
 

@@ -128,6 +128,7 @@
   "usingNearestStation": "Using nearest station",
   "searchByRoute": "By Route",
   "searchByTrainNo": "By Train No.",
+  "searchByMetro": "Metro",
   "fieldFrom": "FROM",
   "fieldTo": "TO",
   "selectStation": "Select station",
@@ -196,6 +197,7 @@
   "sectionSpot": "SPOT SETTINGS",
   "sectionSpeedometer": "SPEEDOMETER SETTINGS",
   "sectionMapView": "MAP VIEW",
+  "sectionThreeDView": "3D LIVE VIEW",
   "sectionSearchResults": "SEARCH RESULTS",
   "sectionAlarm": "ALARM SETTINGS",
   "timeSettings": "Time settings",
@@ -221,6 +223,11 @@
   "@mapViewOnNote": {
     "description": "Shown under the Map view toggle while it is on, so the data cost is not a surprise."
   },
+  "threeDViewSetting": "3D train & station view",
+  "threeDViewSettingHint": "Watch an interactive 3D train and station diorama while tracking",
+  "threeDViewOffNote": "Off by default to keep the app small — 3D train & station models are downloaded only if you enable this.",
+  "threeDDownloadPack": "Download 3D pack",
+  "threeDClearCache": "Delete 3D pack",
   "compactResultsSetting": "Compact search results",
   "compactResultsSettingHint": "Fit more trains on screen by tightening each card",
   "compactResultsOffNote": "Results use the roomy layout. Trains that have already left are dimmed either way — that is not affected by this switch.",

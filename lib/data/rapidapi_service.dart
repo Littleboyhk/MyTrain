@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/pnr_status.dart';
@@ -34,55 +33,32 @@ class _RouteCacheEntry {
 
 /// Service connecting to the unofficial IRCTC RapidAPI.
 class RapidApiService {
-  RapidApiService({http.Client? client}) : _client = client ?? http.Client();
+  /// [apiKey] exists for isolated tests only. Production builds must use the
+  /// Supabase Edge Functions, where the provider key remains server-side.
+  RapidApiService({http.Client? client, String? apiKey, String? apiHost})
+    : _client = client ?? http.Client(),
+      _injectedApiKey = apiKey,
+      _injectedApiHost = apiHost;
 
   final http.Client _client;
+  final String? _injectedApiKey;
+  final String? _injectedApiHost;
 
   /// In-memory cache for route search results (20-minute TTL).
   final Map<String, _RouteCacheEntry> _routeCache = {};
   static const Duration _cacheTtl = Duration(minutes: 20);
 
-  /// Reads API Key strictly from environment or .env.
-  String get _apiKey {
-    try {
-      final envKey = dotenv.env['RAPIDAPI_KEY'];
-      if (envKey != null && envKey.trim().isNotEmpty) {
-        return envKey.trim();
-      }
-    } catch (_) {}
-    try {
-      final env = Platform.environment['RAPIDAPI_KEY'];
-      if (env != null && env.trim().isNotEmpty) {
-        return env.trim();
-      }
-    } catch (_) {}
-    return const String.fromEnvironment('RAPIDAPI_KEY');
-  }
+  String get _apiKey => _injectedApiKey?.trim() ?? '';
 
-  /// Reads API Host strictly from environment or .env.
-  String get _apiHost {
-    try {
-      final envHost = dotenv.env['RAPIDAPI_HOST'];
-      if (envHost != null && envHost.trim().isNotEmpty) {
-        return envHost.trim();
-      }
-    } catch (_) {}
-    try {
-      final env = Platform.environment['RAPIDAPI_HOST'];
-      if (env != null && env.trim().isNotEmpty) {
-        return env.trim();
-      }
-    } catch (_) {}
-    final compileHost = const String.fromEnvironment('RAPIDAPI_HOST');
-    if (compileHost.trim().isNotEmpty) return compileHost.trim();
-    return 'irctc1.p.rapidapi.com';
-  }
+  String get _apiHost => _injectedApiHost?.trim().isNotEmpty == true
+      ? _injectedApiHost!.trim()
+      : 'irctc1.p.rapidapi.com';
 
   Map<String, String> get _headers => {
-        'X-RapidAPI-Key': _apiKey,
-        'X-RapidAPI-Host': _apiHost,
-        'Accept': 'application/json',
-      };
+    'X-RapidAPI-Key': _apiKey,
+    'X-RapidAPI-Host': _apiHost,
+    'Accept': 'application/json',
+  };
 
   /// Fetches real trains between [from] and [to] from RapidAPI.
   Future<List<TrainSummary>> getTrainsBetweenStations({
@@ -90,6 +66,11 @@ class RapidApiService {
     required RailStation to,
     DateTime? date,
   }) async {
+    if (_apiKey.isEmpty) {
+      throw const RapidApiException(
+        'Direct RapidAPI access is disabled; use the Supabase backend.',
+      );
+    }
     final journeyDate = date ?? DateTime.now();
     final dateStr =
         '${journeyDate.year}-${journeyDate.month.toString().padLeft(2, '0')}-${journeyDate.day.toString().padLeft(2, '0')}';
@@ -101,7 +82,8 @@ class RapidApiService {
       final entry = _routeCache[cacheKey]!;
       if (!entry.isExpired(_cacheTtl)) {
         debugPrint(
-            '[RapidAPI Cache] Returning cached results for $cacheKey (${entry.results.length} trains)');
+          '[RapidAPI Cache] Returning cached results for $cacheKey (${entry.results.length} trains)',
+        );
         return entry.results;
       }
     }
@@ -129,18 +111,21 @@ class RapidApiService {
 
       if (response.statusCode == 429) {
         throw const RapidApiException(
-            'RapidAPI rate limit exceeded. Please try again later.',
-            statusCode: 429);
+          'RapidAPI rate limit exceeded. Please try again later.',
+          statusCode: 429,
+        );
       }
       if (response.statusCode == 504 || response.statusCode == 503) {
         throw RapidApiException(
-            'IRCTC service timed out (${response.statusCode}). Please retry.',
-            statusCode: response.statusCode);
+          'IRCTC service timed out (${response.statusCode}). Please retry.',
+          statusCode: response.statusCode,
+        );
       }
       if (response.statusCode != 200) {
         throw RapidApiException(
-            'IRCTC API error (${response.statusCode}): ${response.reasonPhrase}',
-            statusCode: response.statusCode);
+          'IRCTC API error (${response.statusCode}): ${response.reasonPhrase}',
+          statusCode: response.statusCode,
+        );
       }
 
       final dynamic bodyJson = jsonDecode(response.body);
@@ -151,13 +136,16 @@ class RapidApiService {
       return trains;
     } on TimeoutException {
       throw const RapidApiException(
-          'Connection timed out. Please check your network.');
+        'Connection timed out. Please check your network.',
+      );
     } on SocketException {
       throw const RapidApiException(
-          'Network error. Could not connect to IRCTC server.');
+        'Network error. Could not connect to IRCTC server.',
+      );
     } on FormatException {
       throw const RapidApiException(
-          'Received malformed response format from IRCTC API.');
+        'Received malformed response format from IRCTC API.',
+      );
     } on RapidApiException {
       rethrow;
     } catch (e) {
@@ -200,20 +188,19 @@ class RapidApiService {
     for (final item in trainList) {
       if (item is! Map<String, dynamic>) continue;
 
-      final rawNumber = (item['train_number'] ??
-              item['trainNumber'] ??
-              item['number'] ??
-              item['train_num'] ??
-              '')
-          .toString()
-          .trim();
+      final rawNumber =
+          (item['train_number'] ??
+                  item['trainNumber'] ??
+                  item['number'] ??
+                  item['train_num'] ??
+                  '')
+              .toString()
+              .trim();
 
-      final name = (item['train_name'] ??
-              item['trainName'] ??
-              item['name'] ??
-              '')
-          .toString()
-          .trim();
+      final name =
+          (item['train_name'] ?? item['trainName'] ?? item['name'] ?? '')
+              .toString()
+              .trim();
 
       final number = isValidIRTrainNumber(rawNumber)
           ? rawNumber
@@ -221,39 +208,39 @@ class RapidApiService {
 
       if (number.isEmpty) continue;
 
-      final fromCode = (item['from_station_code'] ??
-              item['from_code'] ??
-              item['from'] ??
-              from.code)
-          .toString()
-          .toUpperCase();
-      final fromName = (item['from_station_name'] ??
-              item['from_name'] ??
-              from.name)
+      final fromCode =
+          (item['from_station_code'] ??
+                  item['from_code'] ??
+                  item['from'] ??
+                  from.code)
+              .toString()
+              .toUpperCase();
+      final fromName =
+          (item['from_station_name'] ?? item['from_name'] ?? from.name)
+              .toString();
+      final toCode =
+          (item['to_station_code'] ?? item['to_code'] ?? item['to'] ?? to.code)
+              .toString()
+              .toUpperCase();
+      final toName = (item['to_station_name'] ?? item['to_name'] ?? to.name)
           .toString();
-      final toCode = (item['to_station_code'] ??
-              item['to_code'] ??
-              item['to'] ??
-              to.code)
-          .toString()
-          .toUpperCase();
-      final toName =
-          (item['to_station_name'] ?? item['to_name'] ?? to.name).toString();
 
-      final dep = (item['from_std'] ??
-              item['departure_time'] ??
-              item['departure'] ??
-              item['std'] ??
-              '08:00')
+      final dep =
+          (item['from_std'] ??
+                  item['departure_time'] ??
+                  item['departure'] ??
+                  item['std'] ??
+                  '08:00')
+              .toString();
+      final arr =
+          (item['to_sta'] ??
+                  item['arrival_time'] ??
+                  item['arrival'] ??
+                  item['sta'] ??
+                  '20:00')
+              .toString();
+      final duration = (item['duration'] ?? item['travel_time'] ?? '12h 00m')
           .toString();
-      final arr = (item['to_sta'] ??
-              item['arrival_time'] ??
-              item['arrival'] ??
-              item['sta'] ??
-              '20:00')
-          .toString();
-      final duration =
-          (item['duration'] ?? item['travel_time'] ?? '12h 00m').toString();
 
       String daysLabel = 'Daily';
       final runDays = item['run_days'] ?? item['running_days'] ?? item['days'];
@@ -266,22 +253,24 @@ class RapidApiService {
       final rawType = (item['train_type'] ?? item['type'] ?? '').toString();
       final type = _inferTrainType(name, rawType);
 
-      results.add(TrainSummary(
-        number: number,
-        // Catalog first, exactly as on the RailKit path — this is the same
-        // results list, just a different upstream, and the two must not disagree
-        // about a train's name depending on which one answered.
-        name: resolveTrainName(number, name),
-        fromCode: fromCode,
-        fromName: fromName,
-        toCode: toCode,
-        toName: toName,
-        departure: dep,
-        arrival: arr,
-        duration: duration,
-        daysLabel: daysLabel,
-        type: type,
-      ));
+      results.add(
+        TrainSummary(
+          number: number,
+          // Catalog first, exactly as on the RailKit path — this is the same
+          // results list, just a different upstream, and the two must not disagree
+          // about a train's name depending on which one answered.
+          name: resolveTrainName(number, name),
+          fromCode: fromCode,
+          fromName: fromName,
+          toCode: toCode,
+          toName: toName,
+          departure: dep,
+          arrival: arr,
+          duration: duration,
+          daysLabel: daysLabel,
+          type: type,
+        ),
+      );
     }
 
     return results;
@@ -293,6 +282,11 @@ class RapidApiService {
 
   /// Real PNR status lookup from RapidAPI.
   Future<PnrResult?> getPnrStatus(String pnr) async {
+    if (_apiKey.isEmpty) {
+      throw const RapidApiException(
+        'Direct RapidAPI access is disabled; use the Supabase backend.',
+      );
+    }
     final cleanPnr = pnr.trim();
     if (cleanPnr.length != 10) {
       throw const RapidApiException('PNR number must be exactly 10 digits.');
@@ -318,13 +312,15 @@ class RapidApiService {
 
       if (response.statusCode == 429) {
         throw const RapidApiException(
-            'RapidAPI rate limit exceeded. Please try again later.',
-            statusCode: 429);
+          'RapidAPI rate limit exceeded. Please try again later.',
+          statusCode: 429,
+        );
       }
       if (response.statusCode != 200) {
         throw RapidApiException(
-            'PNR API returned status ${response.statusCode}',
-            statusCode: response.statusCode);
+          'PNR API returned status ${response.statusCode}',
+          statusCode: response.statusCode,
+        );
       }
 
       final dynamic json = jsonDecode(response.body);
@@ -346,9 +342,9 @@ class RapidApiService {
   /// Deliberately keeps the last three digits so a support conversation can still
   /// match a report to a request without the log holding the identifier.
   static String _redact(String s) => s.replaceAllMapped(
-        RegExp(r'\b\d{10}\b'),
-        (m) => '*******${m[0]!.substring(7)}',
-      );
+    RegExp(r'\b\d{10}\b'),
+    (m) => '*******${m[0]!.substring(7)}',
+  );
 
   /// Logs the shape of a response without any of its values.
   ///
@@ -362,14 +358,16 @@ class RapidApiService {
       final decoded = jsonDecode(body);
       if (decoded is Map) {
         final inner = decoded['data'];
-        final keys = (inner is Map ? inner.keys : decoded.keys)
-            .map((k) => k.toString())
-            .toList()
-          ..sort();
+        final keys =
+            (inner is Map ? inner.keys : decoded.keys)
+                .map((k) => k.toString())
+                .toList()
+              ..sort();
         final rows = inner is Map
             ? (inner['passengers'] ?? inner['passenger_list'])
             : null;
-        shape = 'keys=${keys.join(",")}'
+        shape =
+            'keys=${keys.join(",")}'
             '${rows is List ? " passengerRows=${rows.length}" : ""}';
       } else if (decoded is List) {
         shape = 'topLevelList length=${decoded.length}';
@@ -379,8 +377,10 @@ class RapidApiService {
     } catch (_) {
       shape = 'undecodable';
     }
-    debugPrint('[RapidAPI] $label response: HTTP $status, '
-        '${body.length} bytes, $shape');
+    debugPrint(
+      '[RapidAPI] $label response: HTTP $status, '
+      '${body.length} bytes, $shape',
+    );
   }
 
   PnrResult? _parsePnrStatus(dynamic json, String pnr) {
@@ -389,11 +389,8 @@ class RapidApiService {
     final data = json['data'] ?? json;
     if (data is! Map<String, dynamic>) return null;
 
-    final trainNum = _optional(data, const [
-          'train_number',
-          'trainNumber',
-          'train_no',
-        ]) ??
+    final trainNum =
+        _optional(data, const ['train_number', 'trainNumber', 'train_no']) ??
         '';
 
     // Key lists widened to match the RailKit mapper's. This path was checking
@@ -421,8 +418,8 @@ class RapidApiService {
     // Derived from the real train number rather than naming a specific real
     // train. This defaulted to 'Rajdhani Express', so any response missing a name
     // was presented as a Rajdhani.
-    final trainName = _optional(data, const ['train_name', 'trainName']) ??
-        'Train $trainNum';
+    final trainName =
+        _optional(data, const ['train_name', 'trainName']) ?? 'Train $trainNum';
 
     final passengersList = data['passengers'] ?? data['passenger_list'];
     final passengers = <PnrPassenger>[];
@@ -431,15 +428,17 @@ class RapidApiService {
       for (var i = 0; i < passengersList.length; i++) {
         final p = passengersList[i];
         if (p is Map<String, dynamic>) {
-          final curStatus =
-              (p['current_status'] ?? p['currentStatus'] ?? 'CNF').toString();
+          final curStatus = (p['current_status'] ?? p['currentStatus'] ?? 'CNF')
+              .toString();
           final bookStatus =
               (p['booking_status'] ?? p['bookingStatus'] ?? 'CNF').toString();
-          passengers.add(PnrPassenger(
-            index: i + 1,
-            booking: _parseSeatAllocation(bookStatus),
-            current: _parseSeatAllocation(curStatus),
-          ));
+          passengers.add(
+            PnrPassenger(
+              index: i + 1,
+              booking: _parseSeatAllocation(bookStatus),
+              current: _parseSeatAllocation(curStatus),
+            ),
+          );
         }
       }
     }
@@ -488,7 +487,11 @@ class RapidApiService {
       ),
       // Was `now + 1 day` without ever consulting the payload.
       journeyDate: _journeyDateOf(data),
-      travelClass: _optional(data, const ['class', 'journey_class', 'travel_class']),
+      travelClass: _optional(data, const [
+        'class',
+        'journey_class',
+        'travel_class',
+      ]),
       // Now READ rather than assumed. This was hardcoded to prepared, so the
       // screen always claimed berths were final. The RailKit mapper reads the
       // same field, which is what showed the value was obtainable all along —
@@ -522,8 +525,12 @@ class RapidApiService {
 
   /// Reads the date of journey if stated, else null.
   DateTime? _journeyDateOf(Map<String, dynamic> data) {
-    final raw =
-        _optional(data, const ['journey_date', 'doj', 'date', 'travel_date']);
+    final raw = _optional(data, const [
+      'journey_date',
+      'doj',
+      'date',
+      'travel_date',
+    ]);
     if (raw == null) return null;
     final iso = DateTime.tryParse(raw);
     if (iso != null) return iso;
@@ -551,6 +558,7 @@ class RapidApiService {
 
   /// Fetches real live train status & platform info from RapidAPI.
   Future<LiveTrainStatusData?> getLiveTrainStatus(String trainNumber) async {
+    if (_apiKey.isEmpty) return null;
     final cleanNum = trainNumber.trim();
     if (!isValidIRTrainNumber(cleanNum)) return null;
 
@@ -562,10 +570,14 @@ class RapidApiService {
     debugPrint('[RapidAPI Live Status Request] GET ${uri.toString()}');
 
     try {
-      final response = await _client.get(uri, headers: _headers).timeout(const Duration(seconds: 10));
+      final response = await _client
+          .get(uri, headers: _headers)
+          .timeout(const Duration(seconds: 10));
 
       _logShape('liveStatus', response.statusCode, response.body);
-      debugPrint('=============================================================================');
+      debugPrint(
+        '=============================================================================',
+      );
 
       if (response.statusCode != 200) return null;
 
@@ -575,15 +587,36 @@ class RapidApiService {
       final data = json['data'] ?? json;
       if (data is! Map<String, dynamic>) return null;
 
-      final currentStation = (data['current_station_name'] ?? data['current_station'] ?? data['currentStation'] ?? '').toString();
-      final delayStr = (data['delay'] ?? data['delay_minutes'] ?? data['late_minutes'] ?? 0).toString();
+      final currentStation =
+          (data['current_station_name'] ??
+                  data['current_station'] ??
+                  data['currentStation'] ??
+                  '')
+              .toString();
+      final delayStr =
+          (data['delay'] ?? data['delay_minutes'] ?? data['late_minutes'] ?? 0)
+              .toString();
       final delayMin = int.tryParse(delayStr) ?? 0;
-      final rawPf = (data['platform'] ?? data['platform_number'] ?? data['pf_num'])?.toString();
-      final platform = (rawPf != null && rawPf.isNotEmpty && rawPf != 'null' && rawPf != '0') ? rawPf : null;
-      final statusText = (data['status'] ?? data['status_as_of'] ?? (delayMin > 0 ? 'Delayed ${delayMin}m' : 'On time')).toString();
+      final rawPf =
+          (data['platform'] ?? data['platform_number'] ?? data['pf_num'])
+              ?.toString();
+      final platform =
+          (rawPf != null && rawPf.isNotEmpty && rawPf != 'null' && rawPf != '0')
+          ? rawPf
+          : null;
+      final statusText =
+          (data['status'] ??
+                  data['status_as_of'] ??
+                  (delayMin > 0 ? 'Delayed ${delayMin}m' : 'On time'))
+              .toString();
 
-      final rawName = (data['train_name'] ?? data['train_name_full'] ?? data['name'])?.toString().trim();
-      final trainName = (rawName != null && rawName.isNotEmpty) ? rawName : 'Train $cleanNum';
+      final rawName =
+          (data['train_name'] ?? data['train_name_full'] ?? data['name'])
+              ?.toString()
+              .trim();
+      final trainName = (rawName != null && rawName.isNotEmpty)
+          ? rawName
+          : 'Train $cleanNum';
 
       return LiveTrainStatusData(
         trainNumber: cleanNum,

@@ -147,13 +147,11 @@ class PhoneAuthService {
       return _notConfigured(sw);
     }
     try {
-      await _auth.signInWithOtp(
-        phone: phoneE164,
-        channel: OtpChannel.sms,
-      );
+      await _auth.signInWithOtp(phone: phoneE164, channel: OtpChannel.sms);
       sw.stop();
-      debugPrint('[PhoneAuth] OTP send accepted for $phoneE164 '
-          'in ${sw.elapsedMilliseconds}ms');
+      debugPrint(
+        '[PhoneAuth] OTP send accepted in ${sw.elapsedMilliseconds}ms',
+      );
       return PhoneAuthOtpSent(elapsed: sw.elapsed, phone: phoneE164);
     } catch (e) {
       return _mapError(e, sw, sending: true);
@@ -187,14 +185,17 @@ class PhoneAuthService {
       }
       // createdAt/lastSignInAt within a few seconds of each other => first login.
       final created = DateTime.tryParse(user.createdAt);
-      final lastSignIn =
-          user.lastSignInAt == null ? null : DateTime.tryParse(user.lastSignInAt!);
-      final isNew = created != null &&
+      final lastSignIn = user.lastSignInAt == null
+          ? null
+          : DateTime.tryParse(user.lastSignInAt!);
+      final isNew =
+          created != null &&
           lastSignIn != null &&
           lastSignIn.difference(created).abs() < const Duration(seconds: 5);
 
-      debugPrint('[PhoneAuth] signed in as ${user.id} '
-          'in ${sw.elapsedMilliseconds}ms (new=$isNew)');
+      debugPrint(
+        '[PhoneAuth] signed in in ${sw.elapsedMilliseconds}ms (new=$isNew)',
+      );
       return PhoneAuthSignedIn(
         elapsed: sw.elapsed,
         userId: user.id,
@@ -218,7 +219,8 @@ class PhoneAuthService {
 
   PhoneAuthFailure _notConfigured(Stopwatch sw) {
     sw.stop();
-    const msg = 'SUPABASE_URL / SUPABASE_ANON_KEY missing from .env and '
+    const msg =
+        'SUPABASE_URL / SUPABASE_ANON_KEY missing from '
         '--dart-define; the app is in offline mode.';
     debugPrint('[PhoneAuth] not configured: $msg');
     return PhoneAuthFailure(
@@ -232,14 +234,16 @@ class PhoneAuthService {
   PhoneAuthFailure _mapError(Object e, Stopwatch sw, {required bool sending}) {
     sw.stop();
 
-    // The real error always goes to the console, whatever the UI shows.
-    debugPrint('[PhoneAuth] ${sending ? 'send' : 'verify'} FAILED '
-        'after ${sw.elapsedMilliseconds}ms: ${e.runtimeType} -> $e');
+    // Provider errors can contain a phone number or token. Log only the type.
+    debugPrint(
+      '[PhoneAuth] ${sending ? 'send' : 'verify'} FAILED '
+      'after ${sw.elapsedMilliseconds}ms: ${e.runtimeType}',
+    );
 
     if (e is AuthException) {
       final code = e.code;
       final status = e.statusCode;
-      final msg = e.message;
+      final msg = _redact(e.message);
       final twilio = _parseTwilioCode(msg);
 
       if (e is AuthRetryableFetchException) {
@@ -277,7 +281,7 @@ class PhoneAuthService {
         elapsed: sw.elapsed,
         reason: PhoneAuthFailureReason.networkError,
         label: 'Network error',
-        rawMessage: e.toString(),
+        rawMessage: _redact(e.toString()),
       );
     }
 
@@ -285,9 +289,16 @@ class PhoneAuthService {
       elapsed: sw.elapsed,
       reason: PhoneAuthFailureReason.unknown,
       label: 'Unexpected error',
-      rawMessage: e.toString(),
+      rawMessage: _redact(e.toString()),
     );
   }
+
+  static String _redact(String message) => message
+      .replaceAll(RegExp(r'\+?\d[\d ()-]{8,}\d'), '[redacted]')
+      .replaceAll(
+        RegExp(r'(token|otp|password)\s*[:=]\s*\S+', caseSensitive: false),
+        '[redacted]',
+      );
 
   PhoneAuthFailureReason _reasonFor({
     required String? code,
@@ -340,29 +351,34 @@ class PhoneAuthService {
   }
 
   String _labelFor(PhoneAuthFailureReason r) => switch (r) {
-        PhoneAuthFailureReason.invalidNumber => 'Invalid phone number',
-        PhoneAuthFailureReason.rateLimited => 'Too many attempts',
-        PhoneAuthFailureReason.invalidCode => 'Wrong or expired code',
-        PhoneAuthFailureReason.networkError => 'Network error',
-        PhoneAuthFailureReason.providerRejected => 'SMS provider refused to send',
-        PhoneAuthFailureReason.notConfigured => 'Backend not configured',
-        PhoneAuthFailureReason.unknown => 'Unexpected error',
-      };
+    PhoneAuthFailureReason.invalidNumber => 'Invalid phone number',
+    PhoneAuthFailureReason.rateLimited => 'Too many attempts',
+    PhoneAuthFailureReason.invalidCode => 'Wrong or expired code',
+    PhoneAuthFailureReason.networkError => 'Network error',
+    PhoneAuthFailureReason.providerRejected => 'SMS provider refused to send',
+    PhoneAuthFailureReason.notConfigured => 'Backend not configured',
+    PhoneAuthFailureReason.unknown => 'Unexpected error',
+  };
 
   /// Pulls the Twilio error number out of the forwarded message. Supabase
   /// includes the docs link, e.g. `.../docs/errors/21211`.
   static int? _parseTwilioCode(String message) {
-    final url = RegExp(r'twilio\.com/docs/errors/(\d{4,6})').firstMatch(message);
+    final url = RegExp(
+      r'twilio\.com/docs/errors/(\d{4,6})',
+    ).firstMatch(message);
     if (url != null) return int.tryParse(url.group(1)!);
-    final bare = RegExp(r'\b(?:error|code)\s*:?\s*(\d{5})\b', caseSensitive: false)
-        .firstMatch(message);
+    final bare = RegExp(
+      r'\b(?:error|code)\s*:?\s*(\d{5})\b',
+      caseSensitive: false,
+    ).firstMatch(message);
     if (bare != null) return int.tryParse(bare.group(1)!);
     return null;
   }
 }
 
-final phoneAuthServiceProvider =
-    Provider<PhoneAuthService>((ref) => const PhoneAuthService());
+final phoneAuthServiceProvider = Provider<PhoneAuthService>(
+  (ref) => const PhoneAuthService(),
+);
 
 /// The signed-in user, or null. Emits immediately, then on every auth change.
 ///

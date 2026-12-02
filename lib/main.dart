@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -30,13 +29,6 @@ Future<void> main() async {
   // frames — the ones most likely to be slow on a mid-range device — are counted
   // rather than missed.
   GlassQuality.instance.ensureMonitoring();
-
-  // Load .env environment variables safely
-  try {
-    await dotenv.load(fileName: ".env");
-  } catch (e) {
-    debugPrint('[dotenv] .env file not found or failed to load: $e');
-  }
 
   // Pre-warm 8,697 station coordinates in background for instant map rendering
   StationCoords.tryLoad();
@@ -69,9 +61,7 @@ Future<void> main() async {
 
   runApp(
     ProviderScope(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-      ],
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
       child: const MyTrainApp(),
     ),
   );
@@ -87,8 +77,13 @@ class MyTrainApp extends ConsumerWidget {
     final language = ref.watch(languageProvider);
     // The chosen typeface flows into both themes below. Watching only this
     // field keeps unrelated settings changes from rebuilding the whole app.
-    final fontFamily =
-        ref.watch(appSettingsProvider.select((s) => s.appFont)).googleFamily;
+    final fontFamily = ref
+        .watch(appSettingsProvider.select((s) => s.appFont))
+        .googleFamily;
+    final reduceEffects = ref.watch(
+      appSettingsProvider.select((s) => s.reduceEffects),
+    );
+    GlassQuality.instance.setReducedEffects(reduceEffects);
 
     // Resolve the effective brightness (mode + platform for "system").
     final platformBrightness =
@@ -98,8 +93,9 @@ class MyTrainApp extends ConsumerWidget {
       ThemeMode.dark => Brightness.dark,
       ThemeMode.system => platformBrightness,
     };
-    final palette =
-        effective == Brightness.dark ? AppPalette.dark : AppPalette.light;
+    final palette = effective == Brightness.dark
+        ? AppPalette.dark
+        : AppPalette.light;
 
     // Point the color tokens at the active palette *before* the tree builds.
     AppColors.palette = palette;
@@ -108,12 +104,16 @@ class MyTrainApp extends ConsumerWidget {
     SystemChrome.setSystemUIOverlayStyle(
       SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
-        statusBarIconBrightness:
-            palette.isDark ? Brightness.light : Brightness.dark,
-        statusBarBrightness: palette.isDark ? Brightness.dark : Brightness.light,
+        statusBarIconBrightness: palette.isDark
+            ? Brightness.light
+            : Brightness.dark,
+        statusBarBrightness: palette.isDark
+            ? Brightness.dark
+            : Brightness.light,
         systemNavigationBarColor: palette.background,
-        systemNavigationBarIconBrightness:
-            palette.isDark ? Brightness.light : Brightness.dark,
+        systemNavigationBarIconBrightness: palette.isDark
+            ? Brightness.light
+            : Brightness.dark,
       ),
     );
 
@@ -151,14 +151,10 @@ class MyTrainApp extends ConsumerWidget {
             // Replaces MaterialApp's ugly fallback DefaultTextStyle, whose
             // yellow double underline leaked into every Cupertino popup and
             // overlay toast in the app. See AppTextDefaults.
-            child: AppTextDefaults(
-              child: child ?? const SizedBox.shrink(),
-            ),
+            child: AppTextDefaults(child: child ?? const SizedBox.shrink()),
           ),
         );
       },
     );
   }
 }
-
-

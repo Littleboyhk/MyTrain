@@ -23,6 +23,7 @@ import '../widgets/glass_surface.dart';
 import '../widgets/language_picker_sheet.dart';
 import '../widgets/liquid_glass_button.dart';
 import '../widgets/mesh_background.dart';
+import '../widgets/metro/metro_search_section.dart';
 import '../widgets/nearby_stations_sheet.dart';
 import '../widgets/route_mini_visual.dart';
 import '../widgets/route_map_slot.dart';
@@ -40,7 +41,7 @@ import 'train_history_screen.dart';
 import 'cancelled_trains_screen.dart';
 
 /// Which way the user is searching on the Track tab.
-enum _SearchMode { route, number }
+enum _SearchMode { route, number, metro }
 
 /// One spacing constant for the whole search block (toggle → FROM → TO →
 /// Search → chips) so every gap is uniform.
@@ -566,12 +567,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   // -------- Track tab (browse + search + filters + list) --------
   Widget _trackTab(GlassTheme g) {
-    final trains = _visible;
-    final searched = _hasSearched;
+    final isMetro = _mode == _SearchMode.metro;
+    final trains = isMetro ? const <TrainSummary>[] : _visible;
+    final searched = !isMetro && _hasSearched;
     // Non-null only when a submitted number needs answering remotely. It owns
     // its own loading / not-found / failed states, so the generic "no match"
     // empty state must stand down while it is present.
-    final lookup = _needsRemoteLookup ? _lookupPanel(g) : null;
+    final lookup = (!isMetro && _needsRemoteLookup) ? _lookupPanel(g) : null;
 
     return SafeArea(
       bottom: false,
@@ -1138,18 +1140,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             switchOutCurve: Curves.easeIn,
             transitionBuilder: (child, anim) =>
                 FadeTransition(opacity: anim, child: child),
-            // Route mode shows station fields; number mode shows text input.
+            // Route mode shows station fields; number mode shows text input;
+            // metro mode shows city selector + Indian metro route search.
             // The Search button is OUTSIDE this switcher so it's never blocked.
-            child: _mode == _SearchMode.route
-                ? _routeFields(g)
-                : _SearchBar(
-                    key: const ValueKey('number'),
-                    controller: _numberCtrl,
-                    icon: Icons.train_rounded,
-                    hint: L10n.of(context).hintTrainNumber,
-                    keyboardType: TextInputType.number,
-                    onSubmitted: _submitNumber,
-                  ),
+            child: switch (_mode) {
+              _SearchMode.route => _routeFields(g),
+              _SearchMode.number => _SearchBar(
+                key: const ValueKey('number'),
+                controller: _numberCtrl,
+                icon: Icons.train_rounded,
+                hint: L10n.of(context).hintTrainNumber,
+                keyboardType: TextInputType.number,
+                onSubmitted: _submitNumber,
+              ),
+              _SearchMode.metro => const MetroSearchSection(
+                key: ValueKey('metro'),
+              ),
+            },
           ),
         ),
         // Search button is ALWAYS outside the AnimatedSwitcher so it can
@@ -1848,11 +1855,13 @@ class _SearchModeToggle extends StatelessWidget {
             AnimatedAlign(
               duration: const Duration(milliseconds: 260),
               curve: Curves.easeOutCubic,
-              alignment: mode == _SearchMode.route
-                  ? Alignment.centerLeft
-                  : Alignment.centerRight,
+              alignment: switch (mode) {
+                _SearchMode.route => Alignment.centerLeft,
+                _SearchMode.number => Alignment.center,
+                _SearchMode.metro => Alignment.centerRight,
+              },
               child: FractionallySizedBox(
-                widthFactor: 0.5,
+                widthFactor: 1 / 3,
                 heightFactor: 1.0,
                 child: Container(
                   margin: const EdgeInsets.all(2),
@@ -1876,6 +1885,8 @@ class _SearchModeToggle extends StatelessWidget {
                     _SearchMode.route),
                 _segment(g, t.searchByTrainNo, Icons.confirmation_number_rounded,
                     _SearchMode.number),
+                _segment(g, t.searchByMetro, Icons.subway_rounded,
+                    _SearchMode.metro),
               ],
             ),
           ],
@@ -1897,21 +1908,28 @@ class _SearchModeToggle extends StatelessWidget {
         onTap: () => onChanged(m),
         child: Container(
           alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Icon(icon, size: 17, color: color),
-              const SizedBox(width: 8),
-              AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 220),
-                style: TextStyle(
-                  color: color,
-                  fontSize: 13.5,
-                  fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                  letterSpacing: -0.1,
+              Icon(icon, size: 15.5, color: color),
+              const SizedBox(width: 4),
+              Flexible(
+                child: AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 220),
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 12.5,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                    letterSpacing: -0.1,
+                  ),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                child: Text(label),
               ),
             ],
           ),

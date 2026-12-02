@@ -1,12 +1,16 @@
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { admin } from "../_shared/supabaseAdmin.ts";
 import { fetchLiveStatus } from "../_shared/rapidapi.ts";
+import { isInternalRequest } from "../_shared/security.ts";
 
 // Cron target (every ~4 min). Re-fetches ONLY trains someone is actively
 // tracking or searched in the last 2 hours — this is the cost control: we
 // never poll the whole network.
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (!isInternalRequest(req)) {
+    return json({ error: "internal function" }, 401);
+  }
 
   const db = admin();
   const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();

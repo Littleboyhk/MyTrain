@@ -1,7 +1,9 @@
 // Maps RAW RailKit JSON into the app's models.
 //
-// FIELD NAMES BELOW ARE CONFIRMED against real responses captured from
-// railkit v4.0.1 (see railkit-test/responses/*.json), not guessed:
+// FIELD NAMES BELOW follow the current RailKit REST response shapes documented
+// at railkit.in/docs and remain tolerant of the older captured payloads shipped
+// with this app. The Edge Functions unwrap `{success, data}` before the Flutter
+// service exposes the provider payload.
 //
 //   searchTrainBetweenStations -> data: [ { train_no, train_name,
 //       source_stn_name/code, dstn_stn_name/code, from_stn_name/code,
@@ -55,6 +57,21 @@ dynamic _first(Map map, List<String> keys) {
 String _s(dynamic v, [String fallback = '']) {
   final s = v?.toString().trim() ?? '';
   return s.isEmpty ? fallback : s;
+}
+
+double? _number(dynamic v) {
+  if (v is num) return v.toDouble();
+  final raw = _s(v);
+  return raw.isEmpty ? null : double.tryParse(raw.replaceAll(',', ''));
+}
+
+int _delayMinutes(dynamic raw) {
+  if (raw is num) return raw.toInt();
+  final value = _s(raw);
+  if (value.isEmpty) return 0;
+  return int.tryParse(value) ??
+      int.tryParse(RegExp(r'-?\d+').firstMatch(value)?.group(0) ?? '') ??
+      0;
 }
 
 /// "1111111" -> Daily; otherwise a Mon..Sun day list.
@@ -141,8 +158,9 @@ List<TrainSummary> trainsFromRailkitSearch(
 
       final rawNumber = _s(_first(t, ['train_no', 'train_number', 'trainNo']));
       if (rawNumber.isEmpty) continue;
-      final number =
-          isValidIRTrainNumber(rawNumber) ? rawNumber : rawNumber.trim();
+      final number = isValidIRTrainNumber(rawNumber)
+          ? rawNumber
+          : rawNumber.trim();
 
       // THE RESULTS LIST IS THE REASON THE CATALOG EXISTS. RailKit's own value
       // here is the 16-character operator field — `CAPE SBC EXPRESS`,
@@ -150,31 +168,35 @@ List<TrainSummary> trainsFromRailkitSearch(
       // once with no per-train request to spend on a better name. `type` is
       // still inferred from the PROVIDER's string, because that is where the
       // service words (`SF`, `GR`, `SPL`) reliably live.
-      final providerName =
-          _s(_first(t, ['train_name', 'trainName']), 'Train $number');
+      final providerName = _s(
+        _first(t, ['train_name', 'trainName']),
+        'Train $number',
+      );
       final name = resolveTrainName(number, providerName);
-      out.add(TrainSummary(
-        number: number,
-        name: name,
-        // from_/to_ describe the queried leg (what the user searched).
-        fromCode: _s(_first(t, ['from_stn_code']), from.code).toUpperCase(),
-        fromName: _s(_first(t, ['from_stn_name']), from.name),
-        toCode: _s(_first(t, ['to_stn_code']), to.code).toUpperCase(),
-        toName: _s(_first(t, ['to_stn_name']), to.name),
-        departure: _s(_first(t, ['from_time']), '--:--'),
-        arrival: _s(_first(t, ['to_time']), '--:--'),
-        // `travel_time` from search is already for the QUERIED leg (KYJ→SBC),
-        // not the train's full run, so prefer it; fall back to computing from
-        // the leg's own clock times.
-        duration: _legDuration(
-          _s(_first(t, ['travel_time'])),
-          _s(_first(t, ['from_time'])),
-          _s(_first(t, ['to_time'])),
+      out.add(
+        TrainSummary(
+          number: number,
+          name: name,
+          // from_/to_ describe the queried leg (what the user searched).
+          fromCode: _s(_first(t, ['from_stn_code']), from.code).toUpperCase(),
+          fromName: _s(_first(t, ['from_stn_name']), from.name),
+          toCode: _s(_first(t, ['to_stn_code']), to.code).toUpperCase(),
+          toName: _s(_first(t, ['to_stn_name']), to.name),
+          departure: _s(_first(t, ['from_time']), '--:--'),
+          arrival: _s(_first(t, ['to_time']), '--:--'),
+          // `travel_time` from search is already for the QUERIED leg (KYJ→SBC),
+          // not the train's full run, so prefer it; fall back to computing from
+          // the leg's own clock times.
+          duration: _legDuration(
+            _s(_first(t, ['travel_time'])),
+            _s(_first(t, ['from_time'])),
+            _s(_first(t, ['to_time'])),
+          ),
+          daysLabel: _daysLabel(_s(_first(t, ['running_days']))),
+          type: _inferType(providerName, _s(_first(t, ['type', 'train_type']))),
+          runningDaysMask: _runningMask(_s(_first(t, ['running_days']))),
         ),
-        daysLabel: _daysLabel(_s(_first(t, ['running_days']))),
-        type: _inferType(providerName, _s(_first(t, ['type', 'train_type']))),
-        runningDaysMask: _runningMask(_s(_first(t, ['running_days']))),
-      ));
+      );
     }
     return out;
   } catch (e, st) {
@@ -204,8 +226,10 @@ Journey? journeyFromRailkitTrainInfo(dynamic data) {
     if (routeRaw is! List || routeRaw.isEmpty) return null;
 
     final number = _s(_first(info, ['train_no', 'trainNo']));
-    final providerName = _s(_first(info, ['train_name', 'trainName']),
-        number.isEmpty ? 'Train' : 'Train $number');
+    final providerName = _s(
+      _first(info, ['train_name', 'trainName']),
+      number.isEmpty ? 'Train' : 'Train $number',
+    );
     // Same tiering as the search rows, so a train opened by number and the same
     // train opened from a results row cannot end up with different names.
     final name = resolveTrainName(number, providerName);
@@ -230,36 +254,36 @@ Journey? journeyFromRailkitTrainInfo(dynamic data) {
       final s = raw.cast<String, dynamic>();
       final code = _s(_first(s, ['stnCode', 'stationCode']), '—');
       final stnName = _s(_first(s, ['stnName', 'stationName']), code);
-      final dayOffset =
-          ((num.tryParse(_s(s['day'], '1')) ?? 1).toInt() - 1).clamp(0, 10);
-      final dist = num.tryParse(_s(_first(s, ['distance', 'distanceKm']), '0'))
-              ?.toDouble() ??
+      final dayOffset = ((num.tryParse(_s(s['day'], '1')) ?? 1).toInt() - 1)
+          .clamp(0, 10);
+      final dist =
+          num.tryParse(
+            _s(_first(s, ['distance', 'distanceKm']), '0'),
+          )?.toDouble() ??
           0;
       final haltMin = num.tryParse(_s(s['haltMinutes'], '0'))?.toInt() ?? 0;
 
-      stations.add(Station(
-        code: code,
-        name: stnName,
-        distanceFromOriginKm: dist,
-        scheduledArrival: parseClock(_s(s['arrival']), dayOffset),
-        scheduledDeparture: parseClock(_s(s['departure']), dayOffset),
-        platform: _s(s['platform'], '—'),
-        // Real schedule data carries no live delay — do NOT invent one.
-        delayMinutes: 0,
-        // RailKit gives e.g. haltMinutes: 1 (brief stop) .. 5 (major stop);
-        // 0 at origin/terminus. Kept raw so the UI can classify.
-        haltMinutes: haltMin,
-        isHalt: haltMin > 0 && haltMin < 2,
-      ));
+      stations.add(
+        Station(
+          code: code,
+          name: stnName,
+          distanceFromOriginKm: dist,
+          scheduledArrival: parseClock(_s(s['arrival']), dayOffset),
+          scheduledDeparture: parseClock(_s(s['departure']), dayOffset),
+          platform: _s(s['platform'], '—'),
+          // Real schedule data carries no live delay — do NOT invent one.
+          delayMinutes: 0,
+          // RailKit gives e.g. haltMinutes: 1 (brief stop) .. 5 (major stop);
+          // 0 at origin/terminus. Kept raw so the UI can classify.
+          haltMinutes: haltMin,
+          isHalt: haltMin > 0 && haltMin < 2,
+        ),
+      );
     }
 
     if (stations.length < 2) return null;
 
-    return Journey(
-      trainNumber: number,
-      trainName: name,
-      stations: stations,
-    );
+    return Journey(trainNumber: number, trainName: name, stations: stations);
   } catch (e, st) {
     debugPrint('[RailKit] trainInfo mapping failed: $e\n$st');
     return null;
@@ -498,8 +522,9 @@ DateTime? _clockOnto(String raw, DateTime anchor, int dayOffset) {
   final v = raw.trim().replaceAll('*', '').trim();
   // Anchored at the start, and the tail may be a ` DD-Mon` suffix — but nothing
   // else. `SRC`, `DSTN`, `--` and `""` still yield null rather than a guess.
-  final m = RegExp(r'^(\d{1,2}):(\d{2})(?:\s+\d{1,2}-[A-Za-z]{3,})?$')
-      .firstMatch(v);
+  final m = RegExp(
+    r'^(\d{1,2}):(\d{2})(?:\s+\d{1,2}-[A-Za-z]{3,})?$',
+  ).firstMatch(v);
   if (m == null) return null;
   final h = int.tryParse(m.group(1)!) ?? 0;
   final min = int.tryParse(m.group(2)!) ?? 0;
@@ -521,8 +546,9 @@ bool _isEstimatedTime(String raw) => raw.contains('*');
 /// and `*` as [_clockOnto]. Null when the value is not a time.
 int? _minuteOfDay(String raw) {
   final v = raw.trim().replaceAll('*', '').trim();
-  final m = RegExp(r'^(\d{1,2}):(\d{2})(?:\s+\d{1,2}-[A-Za-z]{3,})?$')
-      .firstMatch(v);
+  final m = RegExp(
+    r'^(\d{1,2}):(\d{2})(?:\s+\d{1,2}-[A-Za-z]{3,})?$',
+  ).firstMatch(v);
   if (m == null) return null;
   final h = int.tryParse(m.group(1)!) ?? 0;
   final min = int.tryParse(m.group(2)!) ?? 0;
@@ -536,8 +562,18 @@ DateTime? _railkitDate(String raw) {
   final m = RegExp(r'^(\d{1,2})-([A-Za-z]{3})-(\d{4})$').firstMatch(raw.trim());
   if (m == null) return null;
   const months = {
-    'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
-    'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
+    'jan': 1,
+    'feb': 2,
+    'mar': 3,
+    'apr': 4,
+    'may': 5,
+    'jun': 6,
+    'jul': 7,
+    'aug': 8,
+    'sep': 9,
+    'oct': 10,
+    'nov': 11,
+    'dec': 12,
   };
   final month = months[m.group(2)!.toLowerCase()];
   if (month == null) return null;
@@ -555,7 +591,8 @@ StationLegStatus _legFromRailkit(dynamic raw, DateTime anchor, int dayOffset) {
   final schedRaw = _s(m['scheduled']);
   final actualRaw = _s(m['actual']);
 
-  final sentinel = _kEndpointSentinels.contains(schedRaw.toUpperCase()) ||
+  final sentinel =
+      _kEndpointSentinels.contains(schedRaw.toUpperCase()) ||
       _kEndpointSentinels.contains(actualRaw.toUpperCase());
 
   return StationLegStatus(
@@ -570,13 +607,13 @@ StationLegStatus _legFromRailkit(dynamic raw, DateTime anchor, int dayOffset) {
 }
 
 StationLiveStage _stageFromRailkit(String raw) => switch (raw.toLowerCase()) {
-      'passed' => StationLiveStage.passed,
-      'current' => StationLiveStage.current,
-      'upcoming' => StationLiveStage.upcoming,
-      // An unrecognised status is treated as upcoming, the cautious end: it
-      // withholds the actual row rather than presenting it as observed.
-      _ => StationLiveStage.upcoming,
-    };
+  'passed' => StationLiveStage.passed,
+  'current' => StationLiveStage.current,
+  'upcoming' => StationLiveStage.upcoming,
+  // An unrecognised status is treated as upcoming, the cautious end: it
+  // withholds the actual row rather than presenting it as observed.
+  _ => StationLiveStage.upcoming,
+};
 
 RailkitLiveStatus? liveStatusFromRailkitTrack(dynamic data) {
   try {
@@ -588,15 +625,17 @@ RailkitLiveStatus? liveStatusFromRailkitTrack(dynamic data) {
 
     final note = _s(m['statusNote']);
     final liveName = _s(_first(m, ['trainName', 'train_name']));
-    var current = _s(_first(m, [
-      'currentStationCode',
-      'current_station_code',
-      'currentStation',
-      'current_station',
-      'lastStationCode',
-      'last_station_code',
-      'currentStnCode',
-    ]));
+    var current = _s(
+      _first(m, [
+        'currentStationCode',
+        'current_station_code',
+        'currentStation',
+        'current_station',
+        'lastStationCode',
+        'last_station_code',
+        'currentStnCode',
+      ]),
+    );
 
     // Clock times in the timeline are bare `HH:MM`, so they need a date to hang
     // off. `date` looks like "31-Mar-2026"; if it will not parse we fall back to
@@ -619,10 +658,14 @@ RailkitLiveStatus? liveStatusFromRailkitTrack(dynamic data) {
       final s = raw.cast<String, dynamic>();
 
       final stage = _stageFromRailkit(_s(s['status']));
-      final code = _s(_first(s, ['stationCode', 'code', 'stnCode', 'station_code'])).toUpperCase();
+      final code = _s(
+        _first(s, ['stationCode', 'code', 'stnCode', 'station_code']),
+      ).toUpperCase();
 
       if (stage != StationLiveStage.upcoming && code.isNotEmpty) {
-        if (current.isEmpty || stage == StationLiveStage.current || stage == StationLiveStage.passed) {
+        if (current.isEmpty ||
+            stage == StationLiveStage.current ||
+            stage == StationLiveStage.passed) {
           current = code;
         }
         for (final key in ['departure', 'arrival']) {
@@ -644,7 +687,8 @@ RailkitLiveStatus? liveStatusFromRailkitTrack(dynamic data) {
       // against the previous stop's — the route is in order, so that only
       // happens at midnight. Compared as minute-of-day to keep it independent
       // of the anchor date.
-      final minuteOfDay = _minuteOfDay(
+      final minuteOfDay =
+          _minuteOfDay(
             _s((s['arrival'] is Map) ? s['arrival']['scheduled'] : null),
           ) ??
           _minuteOfDay(
@@ -667,15 +711,18 @@ RailkitLiveStatus? liveStatusFromRailkitTrack(dynamic data) {
       );
     }
 
-    final hasDepartedStops = perStation.values.any((s) =>
-        s.stage == StationLiveStage.passed ||
-        s.stage == StationLiveStage.current);
+    final hasDepartedStops = perStation.values.any(
+      (s) =>
+          s.stage == StationLiveStage.passed ||
+          s.stage == StationLiveStage.current,
+    );
 
     return RailkitLiveStatus(
       currentStationCode: current.isEmpty ? null : current,
       statusNote: note,
       delayMinutes: delay,
-      started: current.isNotEmpty ||
+      started:
+          current.isNotEmpty ||
           hasDepartedStops ||
           !note.toLowerCase().contains('yet to start'),
       // Both spellings: the deployed payload sends `trainName` (verified on
@@ -718,7 +765,9 @@ Map<String, dynamic> _obj(dynamic v) =>
 /// object must not quietly change absence from `—` to an empty string.
 String _stationRef(dynamic v, [String fallback = '—']) {
   if (v is Map) {
-    final s = _s(_first(v.cast<String, dynamic>(), ['code', 'stnCode', 'name']));
+    final s = _s(
+      _first(v.cast<String, dynamic>(), ['code', 'stnCode', 'name']),
+    );
     return s.isEmpty ? fallback : s;
   }
   final s = _s(v);
@@ -750,7 +799,9 @@ String _stationName(dynamic v, String codeFallback) {
 String? _clockFrom(dynamic raw) {
   final s = _s(raw);
   if (s.isEmpty) return null;
-  final m = RegExp(r'(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?').firstMatch(s);
+  final m = RegExp(
+    r'(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?',
+  ).firstMatch(s);
   if (m == null) return null;
   var h = int.tryParse(m.group(1)!);
   final min = int.tryParse(m.group(2)!);
@@ -770,9 +821,11 @@ int _dayOffsetBetween(dynamic from, dynamic to) {
   final a = _parseDateOrNull(from);
   final b = _parseDateOrNull(to);
   if (a == null || b == null) return 0;
-  final days = DateTime(b.year, b.month, b.day)
-      .difference(DateTime(a.year, a.month, a.day))
-      .inDays;
+  final days = DateTime(
+    b.year,
+    b.month,
+    b.day,
+  ).difference(DateTime(a.year, a.month, a.day)).inDays;
   return days < 0 ? 0 : days;
 }
 
@@ -783,8 +836,13 @@ DateTime? _dateTimeFrom(dynamic raw) {
   final clock = _clockFrom(raw);
   if (clock == null) return d;
   final parts = clock.split(':');
-  return DateTime(d.year, d.month, d.day,
-      int.parse(parts[0]), int.parse(parts[1]));
+  return DateTime(
+    d.year,
+    d.month,
+    d.day,
+    int.parse(parts[0]),
+    int.parse(parts[1]),
+  );
 }
 
 /// Journey length as `14h 03m`, matching the format the rest of the app uses.
@@ -874,13 +932,18 @@ PnrResult? pnrFromRailkit(dynamic data, String pnr) {
     final journey = _obj(m['journey']);
     final chartObj = _obj(m['chart']);
 
-    final rawNumber = _s(_firstIn([train, m],
-        ['number', 'train_no', 'train_number', 'trainNumber', 'trainNo']));
+    final rawNumber = _s(
+      _firstIn(
+        [train, m],
+        ['number', 'train_no', 'train_number', 'trainNumber', 'trainNo'],
+      ),
+    );
     if (rawNumber.isEmpty) return null;
 
-    final providerName =
-        _s(_firstIn([train, m], ['name', 'train_name', 'trainName']),
-            'Train $rawNumber');
+    final providerName = _s(
+      _firstIn([train, m], ['name', 'train_name', 'trainName']),
+      'Train $rawNumber',
+    );
     // A saved PNR is read long after it was fetched, so it benefits from the
     // catalog exactly as much as a live search row does.
     final name = resolveTrainName(rawNumber, providerName);
@@ -888,21 +951,27 @@ PnrResult? pnrFromRailkit(dynamic data, String pnr) {
     // and when it is the object, the NAME was being thrown away and the code
     // written into both fields, so the card read "YPR / YPR" instead of
     // "YPR / Yesvantpur Jn".
-    final boardingRef = _firstIn([journey, m], [
-      'boardingPoint',
-      'boarding_point',
-      'boarding_station_code',
-      'from_stn_code',
-      'from',
-      'source',
-    ]);
-    final destRef = _firstIn([journey, m], [
-      'destination',
-      'reservation_upto',
-      'destination_station_code',
-      'to_stn_code',
-      'to',
-    ]);
+    final boardingRef = _firstIn(
+      [journey, m],
+      [
+        'boardingPoint',
+        'boarding_point',
+        'boarding_station_code',
+        'from_stn_code',
+        'from',
+        'source',
+      ],
+    );
+    final destRef = _firstIn(
+      [journey, m],
+      [
+        'destination',
+        'reservation_upto',
+        'destination_station_code',
+        'to_stn_code',
+        'to',
+      ],
+    );
     final boarding = _stationRef(boardingRef).toUpperCase();
     final dest = _stationRef(destRef).toUpperCase();
     final boardingName = _stationName(boardingRef, boarding);
@@ -911,23 +980,32 @@ PnrResult? pnrFromRailkit(dynamic data, String pnr) {
     // Full datetimes. Nested on the real payload; the flat keys are kept for the
     // other shape. Both the date and the clock are taken from these.
     final departureRaw = _firstIn(
-        [journey, m], ['dateOfJourney', 'journey_date', 'doj', 'date']);
-    final arrivalRaw =
-        _firstIn([journey, m], ['arrivalDate', 'arrival_date', 'arrival']);
+      [journey, m],
+      ['dateOfJourney', 'journey_date', 'doj', 'date'],
+    );
+    final arrivalRaw = _firstIn(
+      [journey, m],
+      ['arrivalDate', 'arrival_date', 'arrival'],
+    );
     final travelClass = _s(
-        _firstIn([journey, m], ['class', 'journey_class', 'travel_class']), '—');
+      _firstIn([journey, m], ['class', 'journey_class', 'travel_class']),
+      '—',
+    );
 
-    final chartRaw = _s(_firstIn(
-            [chartObj, m], ['status', 'chart_status', 'chartStatus', 'chart_prepared']))
-        .toLowerCase();
+    final chartRaw = _s(
+      _firstIn(
+        [chartObj, m],
+        ['status', 'chart_status', 'chartStatus', 'chart_prepared'],
+      ),
+    ).toLowerCase();
     // Null when the field is absent or unrecognised. This previously fell through
     // to notPrepared, which is the safer of the two guesses but still a claim the
     // response never made.
     final chart = (chartRaw.contains('not') || chartRaw == 'false')
         ? ChartStatus.notPrepared
         : (chartRaw.contains('prepared') || chartRaw == 'true')
-            ? ChartStatus.prepared
-            : null;
+        ? ChartStatus.prepared
+        : null;
 
     final passengersRaw =
         m['passengers'] ?? m['passenger_list'] ?? m['passengerList'];
@@ -939,17 +1017,23 @@ PnrResult? pnrFromRailkit(dynamic data, String pnr) {
         final pm = p.cast<String, dynamic>();
         // Objects, not strings — see [_pnrStatusString]. Falls back to the flat
         // string keys so a flat variant still parses.
-        final booking = _pnrStatusString(
-                pm['booking'] ?? _first(pm, ['booking_status', 'bookingStatus'])) ??
+        final booking =
+            _pnrStatusString(
+              pm['booking'] ?? _first(pm, ['booking_status', 'bookingStatus']),
+            ) ??
             'CNF';
-        final current = _pnrStatusString(
-                pm['current'] ?? _first(pm, ['current_status', 'currentStatus'])) ??
+        final current =
+            _pnrStatusString(
+              pm['current'] ?? _first(pm, ['current_status', 'currentStatus']),
+            ) ??
             booking;
-        passengers.add(PnrPassenger(
-          index: i + 1,
-          booking: _seatFromStatus(booking),
-          current: _seatFromStatus(current),
-        ));
+        passengers.add(
+          PnrPassenger(
+            index: i + 1,
+            booking: _seatFromStatus(booking),
+            current: _seatFromStatus(current),
+          ),
+        );
       }
     }
     if (passengers.isEmpty) return null; // no passengers => not usable
@@ -979,13 +1063,17 @@ PnrResult? pnrFromRailkit(dynamic data, String pnr) {
         type: _inferType(providerName),
       ),
       journeyDate: _parseDateOrNull(departureRaw),
-      travelClass: travelClass.isEmpty || travelClass == '—' ? null : travelClass,
+      travelClass: travelClass.isEmpty || travelClass == '—'
+          ? null
+          : travelClass,
 
       chartStatus: chart,
       passengers: passengers,
     );
   } catch (e) {
-    if (kDebugMode) debugPrint('[RailKit] PNR mapping failed: ${e.runtimeType}');
+    if (kDebugMode) {
+      debugPrint('[RailKit] PNR mapping failed: ${e.runtimeType}');
+    }
     return null;
   }
 }
@@ -1002,8 +1090,18 @@ DateTime? _parseDateOrNull(dynamic raw) {
     if (iso != null) return iso;
 
     const months = {
-      'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
-      'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
+      'jan': 1,
+      'feb': 2,
+      'mar': 3,
+      'apr': 4,
+      'may': 5,
+      'jun': 6,
+      'jul': 7,
+      'aug': 8,
+      'sep': 9,
+      'oct': 10,
+      'nov': 11,
+      'dec': 12,
     };
 
     // `Aug 23, 2026 8:45:00 PM` — the format RailKit's PNR journey date ACTUALLY
@@ -1012,8 +1110,9 @@ DateTime? _parseDateOrNull(dynamic raw) {
     // rather than trusting either document: whichever ships, the date resolves.
     // Only the date part is taken; the trailing clock is the booking time, not
     // something this field is asked for.
-    final monthFirst = RegExp(r'^([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})')
-        .firstMatch(s.trim());
+    final monthFirst = RegExp(
+      r'^([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})',
+    ).firstMatch(s.trim());
     if (monthFirst != null) {
       final mo = months[monthFirst.group(1)!.toLowerCase().substring(0, 3)];
       final d = int.tryParse(monthFirst.group(2)!);
@@ -1022,8 +1121,9 @@ DateTime? _parseDateOrNull(dynamic raw) {
     }
 
     // `22 Aug 2026, 04:35:00 pm` — day first.
-    final spaced =
-        RegExp(r'^(\d{1,2})\s+([A-Za-z]{3,})\.?,?\s+(\d{4})').firstMatch(s.trim());
+    final spaced = RegExp(
+      r'^(\d{1,2})\s+([A-Za-z]{3,})\.?,?\s+(\d{4})',
+    ).firstMatch(s.trim());
     if (spaced != null) {
       final d = int.tryParse(spaced.group(1)!);
       final mo = months[spaced.group(2)!.toLowerCase().substring(0, 3)];
@@ -1036,9 +1136,12 @@ DateTime? _parseDateOrNull(dynamic raw) {
     if (parts.length == 3) {
       final d = int.tryParse(parts[0]);
       final y = int.tryParse(parts[2]);
-      final mo = int.tryParse(parts[1]) ??
+      final mo =
+          int.tryParse(parts[1]) ??
           months[parts[1].toLowerCase().substring(
-              0, parts[1].length < 3 ? parts[1].length : 3)];
+            0,
+            parts[1].length < 3 ? parts[1].length : 3,
+          )];
       if (d != null && mo != null && y != null) return DateTime(y, mo, d);
     }
   }
@@ -1142,24 +1245,60 @@ List<StationBoardEntry> stationBoardFromRailkit(dynamic data) {
   try {
     dynamic node = data;
     if (node is Map && node['data'] != null) node = node['data'];
-    if (node is List) {
-      for (final raw in node) {
+    final rows = node is Map
+        ? (node['trains'] ?? node['entries'] ?? node['data'])
+        : node;
+    if (rows is List) {
+      for (final raw in rows) {
         if (raw is Map) {
           final m = raw.cast<String, dynamic>();
-          final delayMins = int.tryParse(_s(m['delay'] ?? m['delayMinutes'] ?? '0')) ?? 0;
-          final boardNumber = _s(m['trainNumber'] ?? m['train_number'] ?? m['trainNo']);
+          final arrival = m['arrival'] is Map
+              ? (m['arrival'] as Map).cast<String, dynamic>()
+              : const <String, dynamic>{};
+          final departure = m['departure'] is Map
+              ? (m['departure'] as Map).cast<String, dynamic>()
+              : const <String, dynamic>{};
+          final rawStatus = _s(m['status']);
+          final isDeparture = rawStatus.toLowerCase().contains('depart');
+          final leg = isDeparture ? departure : arrival;
+          final delayMins = _delayMinutes(
+            leg['delay'] ?? m['delay'] ?? m['delayMinutes'],
+          );
+          final boardNumber = _s(
+            _first(m, ['trainNo', 'trainNumber', 'train_number']),
+          );
+          final source = _s(
+            _first(m, ['sourceName', 'origin', 'from', 'fromName']),
+          );
+          final destination = _s(
+            _first(m, ['destName', 'destination', 'to', 'toName']),
+          );
+          final scheduled = _s(
+            leg['scheduled'] ?? m['scheduledTime'] ?? m['std'] ?? m['sta'],
+          );
+          final expected = _s(
+            leg['actual'] ??
+                leg['expected'] ??
+                m['expectedTime'] ??
+                m['eta'] ??
+                m['etd'],
+          );
           entries.add(
             StationBoardEntry(
               trainNumber: boardNumber,
-              trainName: resolveTrainName(boardNumber,
-                  _s(m['trainName'] ?? m['train_name'] ?? 'Train')),
-              origin: _s(m['origin'] ?? m['from'] ?? ''),
-              destination: _s(m['destination'] ?? m['to'] ?? ''),
-              scheduledTime: _s(m['scheduledTime'] ?? m['std'] ?? m['sta'] ?? ''),
-              expectedTime: _s(m['expectedTime'] ?? m['eta'] ?? m['etd'] ?? ''),
+              trainName: resolveTrainName(
+                boardNumber,
+                _s(m['trainName'] ?? m['train_name'] ?? 'Train'),
+              ),
+              origin: source,
+              destination: destination,
+              scheduledTime: scheduled,
+              expectedTime: expected,
               delayMinutes: delayMins,
               platform: _s(m['platform'] ?? '—'),
-              status: _s(m['status'] ?? (delayMins > 0 ? 'DELAYED' : 'ON TIME')),
+              status: rawStatus.isEmpty
+                  ? (delayMins > 0 ? 'DELAYED' : 'ON TIME')
+                  : rawStatus,
             ),
           );
         }
@@ -1191,14 +1330,39 @@ FareBreakdown? fareFromRailkit(
           final f = item.cast<String, dynamic>();
           fares.add(
             ClassFare(
-              classCode: _s(f['classCode'] ?? f['class_code'] ?? f['code'] ?? 'SL'),
-              className: _s(f['className'] ?? f['class_name'] ?? f['name'] ?? ''),
-              baseFare: double.tryParse(_s(f['baseFare'] ?? f['base_fare'] ?? '0')) ?? 0.0,
-              totalFare: double.tryParse(_s(f['totalFare'] ?? f['total_fare'] ?? f['fare'] ?? '0')) ?? 0.0,
+              classCode: _s(
+                f['classCode'] ?? f['class_code'] ?? f['code'] ?? 'SL',
+              ),
+              className: _s(
+                f['className'] ?? f['class_name'] ?? f['name'] ?? '',
+              ),
+              baseFare: _number(f['baseFare'] ?? f['base_fare']) ?? 0.0,
+              totalFare:
+                  _number(f['totalFare'] ?? f['total_fare'] ?? f['fare']) ??
+                  0.0,
             ),
           );
         }
       }
+    }
+
+    // The current Fare Lookup endpoint returns one flat breakdown for the
+    // requested class/quota rather than a list of class rows.
+    if (fares.isEmpty &&
+        (m.containsKey('totalFare') || m.containsKey('total_fare'))) {
+      final classCode = _s(
+        m['travelClass'] ?? m['travel_class'] ?? m['class'] ?? '3A',
+        '3A',
+      );
+      fares.add(
+        ClassFare(
+          classCode: classCode,
+          className: classCode,
+          baseFare: _number(m['baseFare'] ?? m['base_fare']) ?? 0.0,
+          totalFare:
+              _number(m['totalFare'] ?? m['total_fare'] ?? m['fare']) ?? 0.0,
+        ),
+      );
     }
 
     return FareBreakdown(
@@ -1224,21 +1388,42 @@ TrainHistoryEntry? trainHistoryFromRailkit(
     if (node is! Map) return null;
     final m = node.cast<String, dynamic>();
 
-    final stopsRaw = m['history'] ?? m['stops'] ?? m['timeline'];
+    final stopsRaw =
+        m['stations'] ?? m['history'] ?? m['stops'] ?? m['timeline'];
     final stops = <StationHistoryEntry>[];
     if (stopsRaw is List) {
       for (final raw in stopsRaw) {
         if (raw is Map) {
           final s = raw.cast<String, dynamic>();
+          final arrival = s['arrival'] is Map
+              ? (s['arrival'] as Map).cast<String, dynamic>()
+              : const <String, dynamic>{};
+          final departure = s['departure'] is Map
+              ? (s['departure'] as Map).cast<String, dynamic>()
+              : const <String, dynamic>{};
           stops.add(
             StationHistoryEntry(
-              stationCode: _s(s['stationCode'] ?? s['code']),
-              stationName: _s(s['stationName'] ?? s['name']),
-              scheduledArrival: _s(s['scheduledArrival'] ?? s['sta']),
-              actualArrival: _s(s['actualArrival'] ?? s['eta']),
-              scheduledDeparture: _s(s['scheduledDeparture'] ?? s['std']),
-              actualDeparture: _s(s['actualDeparture'] ?? s['etd']),
-              delayMinutes: int.tryParse(_s(s['delay'] ?? '0')) ?? 0,
+              stationCode: _s(
+                s['stationCode'] ?? s['station_code'] ?? s['code'],
+              ),
+              stationName: _s(
+                s['stationName'] ?? s['station_name'] ?? s['name'],
+              ),
+              scheduledArrival: _s(
+                arrival['scheduled'] ?? s['scheduledArrival'] ?? s['sta'],
+              ),
+              actualArrival: _s(
+                arrival['actual'] ?? s['actualArrival'] ?? s['eta'],
+              ),
+              scheduledDeparture: _s(
+                departure['scheduled'] ?? s['scheduledDeparture'] ?? s['std'],
+              ),
+              actualDeparture: _s(
+                departure['actual'] ?? s['actualDeparture'] ?? s['etd'],
+              ),
+              delayMinutes: _delayMinutes(
+                s['delay'] ?? arrival['delay'] ?? departure['delay'],
+              ),
             ),
           );
         }
@@ -1248,8 +1433,10 @@ TrainHistoryEntry? trainHistoryFromRailkit(
     return TrainHistoryEntry(
       trainNumber: trainNumber,
       date: date,
-      statusNote: _s(m['statusNote'] ?? m['status'] ?? ''),
-      totalDelayMinutes: int.tryParse(_s(m['totalDelay'] ?? '0')) ?? 0,
+      statusNote: _s(m['statusNote'] ?? m['statusText'] ?? m['status'] ?? ''),
+      totalDelayMinutes: _delayMinutes(
+        m['totalDelay'] ?? m['total_delay'] ?? m['delay'],
+      ),
       stops: stops,
     );
   } catch (e) {
@@ -1263,25 +1450,49 @@ List<CancelledTrain> cancelledTrainsFromRailkit(dynamic data) {
   try {
     dynamic node = data;
     if (node is Map && node['data'] != null) node = node['data'];
-    if (node is List) {
-      for (final raw in node) {
-        if (raw is Map) {
-          final m = raw.cast<String, dynamic>();
-          final cancelledNumber =
-              _s(m['trainNumber'] ?? m['train_number'] ?? m['trainNo']);
-          result.add(
-            CancelledTrain(
-              trainNumber: cancelledNumber,
-              trainName: resolveTrainName(cancelledNumber,
-                  _s(m['trainName'] ?? m['train_name'] ?? 'Train')),
-              origin: _s(m['origin'] ?? m['from'] ?? ''),
-              destination: _s(m['destination'] ?? m['to'] ?? ''),
-              cancellationType: _s(m['cancellationType'] ?? m['type'] ?? 'FULL'),
-              startDate: _s(m['startDate'] ?? m['date'] ?? ''),
-              endDate: _s(m['endDate'] ?? m['date'] ?? ''),
+    final groups = <({dynamic raw, String type})>[];
+    if (node is Map) {
+      groups.addAll([
+        (raw: node['fullyCancelledTrains'], type: 'FULL'),
+        (raw: node['partiallyCancelledTrains'], type: 'PARTIAL'),
+      ]);
+    } else {
+      groups.add((raw: node, type: 'FULL'));
+    }
+
+    for (final group in groups) {
+      if (group.raw is! List) continue;
+      for (final raw in group.raw as List) {
+        if (raw is! Map) continue;
+        final m = raw.cast<String, dynamic>();
+        final cancelledNumber = _s(
+          _first(m, ['trainNo', 'trainNumber', 'train_number']),
+        );
+        final segment = m['cancelledSegment'] is Map
+            ? (m['cancelledSegment'] as Map).cast<String, dynamic>()
+            : const <String, dynamic>{};
+        final originRaw =
+            m['source'] ?? m['origin'] ?? m['from'] ?? segment['from'];
+        final destinationRaw = m['destination'] ?? m['to'] ?? segment['to'];
+        final originCode = _stationRef(originRaw, '');
+        final destinationCode = _stationRef(destinationRaw, '');
+        result.add(
+          CancelledTrain(
+            trainNumber: cancelledNumber,
+            trainName: resolveTrainName(
+              cancelledNumber,
+              _s(m['trainName'] ?? m['train_name'] ?? 'Train'),
             ),
-          );
-        }
+            origin: _stationName(originRaw, originCode),
+            destination: _stationName(destinationRaw, destinationCode),
+            cancellationType: _s(
+              m['cancellationType'] ?? m['type'] ?? group.type,
+              group.type,
+            ).toUpperCase(),
+            startDate: _s(m['startDate'] ?? m['date'] ?? ''),
+            endDate: _s(m['endDate'] ?? m['date'] ?? ''),
+          ),
+        );
       }
     }
   } catch (e) {
@@ -1289,4 +1500,3 @@ List<CancelledTrain> cancelledTrainsFromRailkit(dynamic data) {
   }
   return result;
 }
-

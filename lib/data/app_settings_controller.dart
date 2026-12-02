@@ -76,7 +76,9 @@ class AppSettings {
     this.spotNotifications = false,
     this.speedometerEnabled = true,
     this.showRouteMap = false,
+    this.enable3dView = false,
     this.compactResults = true,
+    this.reduceEffects = false,
     this.alarmTone = AlarmTone.classicBell,
     this.appFont = AppFont.system,
   });
@@ -108,6 +110,13 @@ class AppSettings {
   /// it on in Settings › Map view; nobody pays for it by surprise.
   final bool showRouteMap;
 
+  /// Show the interactive 3D train and station diorama on the live tracking
+  /// screen once the optional 3D asset pack has been downloaded.
+  ///
+  /// OFF ON A FRESH INSTALL, deliberately: keeps the base app lightweight and
+  /// avoids unexpected data/GPU usage until the rider opts in under Settings.
+  final bool enable3dView;
+
   /// Tighten the vertical rhythm of the search-result cards.
   ///
   /// ON ON A FRESH INSTALL, deliberately: the tight layout fits noticeably more
@@ -124,6 +133,11 @@ class AppSettings {
   /// train that has gone. See `ResultDimState`.
   final bool compactResults;
 
+  /// Prefer calmer surfaces and disable decorative backdrop blur/animation.
+  /// The app remains fully functional; this only changes presentation and GPU
+  /// work for riders who prefer a quieter or lower-power interface.
+  final bool reduceEffects;
+
   final AlarmTone alarmTone;
 
   /// The whole-app typeface. Drives [AppTheme.themeFor] via `main.dart`.
@@ -135,7 +149,9 @@ class AppSettings {
     bool? spotNotifications,
     bool? speedometerEnabled,
     bool? showRouteMap,
+    bool? enable3dView,
     bool? compactResults,
+    bool? reduceEffects,
     AlarmTone? alarmTone,
     AppFont? appFont,
   }) {
@@ -145,7 +161,9 @@ class AppSettings {
       spotNotifications: spotNotifications ?? this.spotNotifications,
       speedometerEnabled: speedometerEnabled ?? this.speedometerEnabled,
       showRouteMap: showRouteMap ?? this.showRouteMap,
+      enable3dView: enable3dView ?? this.enable3dView,
       compactResults: compactResults ?? this.compactResults,
+      reduceEffects: reduceEffects ?? this.reduceEffects,
       alarmTone: alarmTone ?? this.alarmTone,
       appFont: appFont ?? this.appFont,
     );
@@ -157,14 +175,16 @@ const String _kSuggestInsideTrain = 'settings_suggest_inside_train';
 const String _kSpotNotifications = 'settings_spot_notifications';
 const String _kSpeedometer = 'settings_speedometer';
 const String _kShowRouteMap = 'settings_show_route_map';
+const String _kEnable3dView = 'settings_enable_3d_view';
 const String _kCompactResults = 'settings_compact_results';
+const String _kReduceEffects = 'settings_reduce_effects';
 const String _kAlarmTone = 'settings_alarm_tone';
 const String _kAppFont = 'settings_app_font';
 
 final appSettingsProvider =
     NotifierProvider<AppSettingsController, AppSettings>(
-  AppSettingsController.new,
-);
+      AppSettingsController.new,
+    );
 
 class AppSettingsController extends Notifier<AppSettings> {
   /// Whether a standing location notification can actually be delivered.
@@ -182,8 +202,10 @@ class AppSettingsController extends Notifier<AppSettings> {
       speedometerEnabled: prefs?.getBool(_kSpeedometer) ?? true,
       // Absent key = first launch = no maps. See AppSettings.showRouteMap.
       showRouteMap: prefs?.getBool(_kShowRouteMap) ?? false,
+      enable3dView: prefs?.getBool(_kEnable3dView) ?? false,
       // Absent key = first launch = compact. An explicit false is respected.
       compactResults: prefs?.getBool(_kCompactResults) ?? true,
+      reduceEffects: prefs?.getBool(_kReduceEffects) ?? false,
       alarmTone: AlarmTone.fromName(prefs?.getString(_kAlarmTone)),
       appFont: AppFont.fromName(prefs?.getString(_kAppFont)),
     );
@@ -220,9 +242,19 @@ class AppSettingsController extends Notifier<AppSettings> {
     _prefs?.setBool(_kShowRouteMap, value);
   }
 
+  void setEnable3dView(bool value) {
+    state = state.copyWith(enable3dView: value);
+    _prefs?.setBool(_kEnable3dView, value);
+  }
+
   void setCompactResults(bool value) {
     state = state.copyWith(compactResults: value);
     _prefs?.setBool(_kCompactResults, value);
+  }
+
+  void setReduceEffects(bool value) {
+    state = state.copyWith(reduceEffects: value);
+    _prefs?.setBool(_kReduceEffects, value);
   }
 
   void setAlarmTone(AlarmTone tone) {

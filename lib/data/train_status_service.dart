@@ -30,18 +30,20 @@ class TrainStatusService {
         .stream(primaryKey: ['id'])
         .eq('train_number', trainNumber)
         .map((rows) {
-      for (final row in rows) {
-        if (row['journey_date'].toString() == date) {
-          return TrainStatus.fromMap(row);
-        }
-      }
-      return null;
-    });
+          for (final row in rows) {
+            if (row['journey_date'].toString() == date) {
+              return TrainStatus.fromMap(row);
+            }
+          }
+          return null;
+        });
   }
 
   /// Live crowd-verified position (preferred when fresh).
   Stream<CrowdVerifiedPosition?> verifiedPositionStream(
-      String trainNumber, String date) {
+    String trainNumber,
+    String date,
+  ) {
     final client = _client;
     if (client == null) return Stream<CrowdVerifiedPosition?>.value(null);
 
@@ -50,13 +52,13 @@ class TrainStatusService {
         .stream(primaryKey: ['id'])
         .eq('train_number', trainNumber)
         .map((rows) {
-      for (final row in rows) {
-        if (row['journey_date'].toString() == date) {
-          return CrowdVerifiedPosition.fromMap(row);
-        }
-      }
-      return null;
-    });
+          for (final row in rows) {
+            if (row['journey_date'].toString() == date) {
+              return CrowdVerifiedPosition.fromMap(row);
+            }
+          }
+          return null;
+        });
   }
 
   /// Mark a train "active" so the cron refreshes it, and trigger one immediate
@@ -65,16 +67,9 @@ class TrainStatusService {
     final client = _client;
     if (client == null) return;
     try {
-      await client.from('tracked_trains').upsert(
-        {
-          'train_number': trainNumber,
-          'journey_date': date,
-          'active': true,
-          'last_active_at': DateTime.now().toUtc().toIso8601String(),
-        },
-        onConflict: 'train_number,journey_date',
-      );
-      // Warm the cache immediately (the function upserts train_status).
+      // The Edge Function validates the input, applies the request budget and
+      // writes the service-owned tracking row. The client never writes the
+      // protected tracked_trains table directly.
       await client.functions.invoke(
         'fetch-train-status',
         body: {'train_number': trainNumber, 'journey_date': date},
@@ -87,36 +82,32 @@ class TrainStatusService {
   /// Mark inactive when the user leaves the screen. The 2-hour TTL in
   /// `refresh-active-trains` still covers the "searched in the last 2h" rule.
   Future<void> expireTracked(String trainNumber, String date) async {
-    final client = _client;
-    if (client == null) return;
-    try {
-      await client
-          .from('tracked_trains')
-          .update({'active': false})
-          .eq('train_number', trainNumber)
-          .eq('journey_date', date);
-    } catch (_) {}
+    // Tracking rows are service-owned and expire from last_active_at. There is
+    // intentionally no client update path that could deactivate another user's
+    // row or write a caller-controlled timestamp.
   }
 }
 
 // ---------------------------------------------------------------------------
 // Providers
 // ---------------------------------------------------------------------------
-final trainStatusServiceProvider =
-    Provider<TrainStatusService>((ref) => TrainStatusService());
+final trainStatusServiceProvider = Provider<TrainStatusService>(
+  (ref) => TrainStatusService(),
+);
 
 /// Streams live status and manages the tracked_trains lifecycle: marks the
 /// train active on first listen, expires it on dispose (screen close).
-final trainStatusStreamProvider =
-    StreamProvider.family<TrainStatus?, TrainKey>((ref, key) {
-  final svc = ref.watch(trainStatusServiceProvider);
-  svc.markTracked(key.number, key.date);
-  ref.onDispose(() => svc.expireTracked(key.number, key.date));
-  return svc.statusStream(key.number, key.date);
-});
+final trainStatusStreamProvider = StreamProvider.family<TrainStatus?, TrainKey>(
+  (ref, key) {
+    final svc = ref.watch(trainStatusServiceProvider);
+    svc.markTracked(key.number, key.date);
+    ref.onDispose(() => svc.expireTracked(key.number, key.date));
+    return svc.statusStream(key.number, key.date);
+  },
+);
 
 final crowdVerifiedPositionProvider =
     StreamProvider.family<CrowdVerifiedPosition?, TrainKey>((ref, key) {
-  final svc = ref.watch(trainStatusServiceProvider);
-  return svc.verifiedPositionStream(key.number, key.date);
-});
+      final svc = ref.watch(trainStatusServiceProvider);
+      return svc.verifiedPositionStream(key.number, key.date);
+    });

@@ -766,12 +766,17 @@ void main() {
       expect(s.note, isNull);
     });
 
-    testWidgets('a badge does not shift the strip geometry', (tester) async {
+    testWidgets('a badge does not shift the grid geometry', (tester) async {
       // The badge is overlaid in a Stack rather than added to the tile's Column,
-      // because _CoachStripState._maybeScrollToSelected walks the strip with a
-      // hardcoded 67px stride (62 tile + 5 gap) and the coach goldens are pinned
-      // to the current layout. If this test fails, the scroll-to-selected maths is
-      // wrong and every coach golden needs regenerating.
+      // because the tile's three slots — position number, car, code label — are
+      // fixed heights that the row's height is derived from. A badge occupying
+      // layout space would grow its tile, stretch the whole row, and reflow every
+      // row below it the moment a report landed. The coach goldens are pinned to
+      // that geometry too, so if this fails the row maths has moved and every
+      // coach golden needs regenerating.
+      //
+      // (It used to cite _CoachStripState._maybeScrollToSelected's hardcoded 67px
+      // stride. That widget is gone; the invariant it protected is not.)
       await pumpScreen(tester, journeyDate: '2026-08-07');
       final clean = tester.getRect(find.text('B2'));
 
@@ -857,7 +862,19 @@ void main() {
       await tester.pumpAndSettle();
 
       // The selector inside the sheet lists coaches, not traction.
-      expect(find.widgetWithText(Container, 'ENG'), findsNothing);
+      //
+      // SCOPED TO THE SHEET, and it has to be. This was
+      // `find.widgetWithText(Container, 'ENG')` against the whole tree, which
+      // passed only because the rake behind the sheet drew 'ENG' inside a tile
+      // that happened not to be a Container. The grid's card IS one, so an
+      // unscoped finder now matches the screen underneath and the test asserted
+      // nothing about the selector at all.
+      final sheet = find.byType(BottomSheet);
+      expect(sheet, findsOneWidget);
+      expect(find.descendant(of: sheet, matching: find.text('ENG')),
+          findsNothing);
+      // The rake behind it still draws its engine — this is about the picker.
+      expect(find.text('ENG'), findsOneWidget);
     });
   });
 }

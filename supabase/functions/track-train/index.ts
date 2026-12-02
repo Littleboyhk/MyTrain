@@ -10,6 +10,7 @@ import {
   TRAIN_NO,
   TTL,
 } from "../_shared/railkit.ts";
+import { requestFingerprint } from "../_shared/security.ts";
 
 // POST { train_number: "16525", date: "YYYY-MM-DD" }
 // -> { data, cached, usage, source: "live" | "schedule" }
@@ -63,6 +64,7 @@ Deno.serve(async (req) => {
         method: "track",
         cacheKey: `track:${trainNumber}:${date}`,
         ttlSeconds: TTL.track,
+        requestKey: await requestFingerprint(req),
         run: () => rk.track(trainNumber, toRailkitDate(date)),
       });
       return json({ ...res, source: "live" });
@@ -85,6 +87,7 @@ Deno.serve(async (req) => {
       method: "train_info",
       cacheKey: `train_info:${trainNumber}`,
       ttlSeconds: TTL.trainInfo,
+      requestKey: await requestFingerprint(req),
       run: () => rk.trainInfo(trainNumber),
     });
     return json({ ...res, source: "schedule" });

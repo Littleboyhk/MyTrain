@@ -22,6 +22,7 @@ class CachedRoute {
     required this.journeyDate,
     required this.stations,
     required this.cachedAt,
+    this.coachPosition,
   });
 
   final String trainNumber;
@@ -35,6 +36,9 @@ class CachedRoute {
 
   /// When this snapshot was taken from the network.
   final DateTime cachedAt;
+
+  /// Published rake composition, when the provider supplied it.
+  final String? coachPosition;
 
   /// How many stations carry usable geometry. Zero means map-matching is
   /// impossible and the UI must say a sync is needed rather than guess.
@@ -51,6 +55,7 @@ class CachedRoute {
       trainNumber: trainNumber,
       trainName: trainName,
       stations: stations.map((s) => s.toStation()).toList(),
+      coachPosition: coachPosition,
     );
   }
 
@@ -65,16 +70,18 @@ class CachedRoute {
       journeyDate: journeyDate,
       stations: journey.stations.map(CachedStation.fromStation).toList(),
       cachedAt: cachedAt ?? DateTime.now(),
+      coachPosition: journey.coachPosition,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'tn': trainNumber,
-        'nm': trainName,
-        'dt': journeyDate,
-        'ts': cachedAt.millisecondsSinceEpoch,
-        'st': stations.map((s) => s.toJson()).toList(),
-      };
+    'tn': trainNumber,
+    'nm': trainName,
+    'dt': journeyDate,
+    'ts': cachedAt.millisecondsSinceEpoch,
+    if (coachPosition != null && coachPosition!.isNotEmpty) 'cp': coachPosition,
+    'st': stations.map((s) => s.toJson()).toList(),
+  };
 
   /// Returns null for anything unrecognisable, so a corrupt or older-format
   /// payload is treated as "no cache" instead of throwing on a cold start.
@@ -105,6 +112,7 @@ class CachedRoute {
       cachedAt: ts is num
           ? DateTime.fromMillisecondsSinceEpoch(ts.toInt())
           : DateTime.fromMillisecondsSinceEpoch(0),
+      coachPosition: m['cp']?.toString(),
     );
   }
 }
@@ -136,62 +144,61 @@ class CachedStation {
   final bool isPassThrough;
 
   factory CachedStation.fromStation(Station s) => CachedStation(
-        code: s.code,
-        name: s.name,
-        km: s.distanceFromOriginKm,
-        location: s.location,
-        scheduledArrival: s.scheduledArrival,
-        scheduledDeparture: s.scheduledDeparture,
-        platform: s.platform,
-        isHalt: s.isHalt,
-        haltMinutes: s.haltMinutes,
-        isPassThrough: s.isPassThrough,
-      );
+    code: s.code,
+    name: s.name,
+    km: s.distanceFromOriginKm,
+    location: s.location,
+    scheduledArrival: s.scheduledArrival,
+    scheduledDeparture: s.scheduledDeparture,
+    platform: s.platform,
+    isHalt: s.isHalt,
+    haltMinutes: s.haltMinutes,
+    isPassThrough: s.isPassThrough,
+  );
 
   Station toStation() => Station(
-        code: code,
-        name: name,
-        distanceFromOriginKm: km,
-        scheduledArrival: scheduledArrival,
-        scheduledDeparture: scheduledDeparture,
-        platform: platform,
-        // Cached schedule data carries no live delay — do NOT invent one. Same
-        // rule the network mappers follow.
-        delayMinutes: 0,
-        isHalt: isHalt,
-        haltMinutes: haltMinutes,
-        isPassThrough: isPassThrough,
-        location: location,
-      );
+    code: code,
+    name: name,
+    distanceFromOriginKm: km,
+    scheduledArrival: scheduledArrival,
+    scheduledDeparture: scheduledDeparture,
+    platform: platform,
+    // Cached schedule data carries no live delay — do NOT invent one. Same
+    // rule the network mappers follow.
+    delayMinutes: 0,
+    isHalt: isHalt,
+    haltMinutes: haltMinutes,
+    isPassThrough: isPassThrough,
+    location: location,
+  );
 
   CachedStation withLocation(GeoPoint? point) => CachedStation(
-        code: code,
-        name: name,
-        km: km,
-        location: point,
-        scheduledArrival: scheduledArrival,
-        scheduledDeparture: scheduledDeparture,
-        platform: platform,
-        isHalt: isHalt,
-        haltMinutes: haltMinutes,
-        isPassThrough: isPassThrough,
-      );
+    code: code,
+    name: name,
+    km: km,
+    location: point,
+    scheduledArrival: scheduledArrival,
+    scheduledDeparture: scheduledDeparture,
+    platform: platform,
+    isHalt: isHalt,
+    haltMinutes: haltMinutes,
+    isPassThrough: isPassThrough,
+  );
 
   Map<String, dynamic> toJson() => {
-        'c': code,
-        'n': name,
-        'k': km,
-        if (location != null) 'la': location!.latitude,
-        if (location != null) 'lo': location!.longitude,
-        if (scheduledArrival != null)
-          'a': scheduledArrival!.millisecondsSinceEpoch,
-        if (scheduledDeparture != null)
-          'd': scheduledDeparture!.millisecondsSinceEpoch,
-        if (platform != '—') 'p': platform,
-        if (isHalt) 'h': 1,
-        if (haltMinutes != null) 'hm': haltMinutes,
-        if (isPassThrough) 'pt': 1,
-      };
+    'c': code,
+    'n': name,
+    'k': km,
+    if (location != null) 'la': location!.latitude,
+    if (location != null) 'lo': location!.longitude,
+    if (scheduledArrival != null) 'a': scheduledArrival!.millisecondsSinceEpoch,
+    if (scheduledDeparture != null)
+      'd': scheduledDeparture!.millisecondsSinceEpoch,
+    if (platform != '—') 'p': platform,
+    if (isHalt) 'h': 1,
+    if (haltMinutes != null) 'hm': haltMinutes,
+    if (isPassThrough) 'pt': 1,
+  };
 
   static CachedStation? fromJson(dynamic raw) {
     if (raw is! Map) return null;
@@ -287,16 +294,16 @@ class OfflineSession {
   }
 
   Map<String, dynamic> toJson() => {
-        'tn': trainNumber,
-        'dt': journeyDate,
-        'on': trackingActive ? 1 : 0,
-        if (alongKm != null) 'km': alongKm,
-        if (fromIndex != null) 'fi': fromIndex,
-        if (segmentProgress != null) 'sp': segmentProgress,
-        if (lastFixAt != null) 'fx': lastFixAt!.millisecondsSinceEpoch,
-        if (lastSyncedAt != null) 'sy': lastSyncedAt!.millisecondsSinceEpoch,
-        if (delayMinutes != 0) 'dl': delayMinutes,
-      };
+    'tn': trainNumber,
+    'dt': journeyDate,
+    'on': trackingActive ? 1 : 0,
+    if (alongKm != null) 'km': alongKm,
+    if (fromIndex != null) 'fi': fromIndex,
+    if (segmentProgress != null) 'sp': segmentProgress,
+    if (lastFixAt != null) 'fx': lastFixAt!.millisecondsSinceEpoch,
+    if (lastSyncedAt != null) 'sy': lastSyncedAt!.millisecondsSinceEpoch,
+    if (delayMinutes != 0) 'dl': delayMinutes,
+  };
 
   static OfflineSession? fromJson(dynamic raw) {
     if (raw is! Map) return null;

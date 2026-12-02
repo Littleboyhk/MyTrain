@@ -145,3 +145,19 @@ select cron.schedule(
   '50 4 * * 0',
   $$ select public.train_names_cleanup(); $$
 );
+
+-- ---------------------------------------------------------------------------
+-- Security housekeeping: expire request-limit buckets and sensitive PNR cache
+-- rows. Both functions are service/owner-only after migration 0010.
+-- ---------------------------------------------------------------------------
+select cron.schedule(
+  'cleanup-api-rate-limits',
+  '*/15 * * * *',
+  $$ select public.cleanup_api_rate_limits(); $$
+);
+
+select cron.schedule(
+  'cleanup-sensitive-railkit-cache',
+  '*/10 * * * *',
+  $$ select public.cleanup_sensitive_railkit_cache(); $$
+);

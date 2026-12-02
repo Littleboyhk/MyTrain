@@ -31,6 +31,11 @@ abstract interface class OfflineRouteStore {
     required String journeyDate,
   });
 
+  /// All cached journey packs, newest first.
+  List<CachedRoute> readRoutes();
+
+  Future<void> deleteRoute(CachedRoute route);
+
   Future<void> saveSession(OfflineSession session);
 
   OfflineSession? readSession();
@@ -79,8 +84,9 @@ class PrefsOfflineStore implements OfflineRouteStore {
       // Most-recent-first index, used only for eviction.
       final index = <String>[
         key,
-        ...(prefs.getStringList(_routeIndexKey) ?? const <String>[])
-            .where((k) => k != key),
+        ...(prefs.getStringList(_routeIndexKey) ?? const <String>[]).where(
+          (k) => k != key,
+        ),
       ];
 
       final keep = index.take(maxRoutes).toList();
@@ -89,9 +95,11 @@ class PrefsOfflineStore implements OfflineRouteStore {
       }
       await prefs.setStringList(_routeIndexKey, keep);
 
-      debugPrint('[OfflineCache] cached ${route.trainNumber} '
-          '${route.journeyDate}: ${route.stations.length} stations, '
-          '${route.geocodedCount} geocoded');
+      debugPrint(
+        '[OfflineCache] cached ${route.trainNumber} '
+        '${route.journeyDate}: ${route.stations.length} stations, '
+        '${route.geocodedCount} geocoded',
+      );
     } catch (e) {
       // Never fatal: failing to cache costs offline capability, not the journey.
       debugPrint('[OfflineCache] save failed for $key: $e');
@@ -112,8 +120,10 @@ class PrefsOfflineStore implements OfflineRouteStore {
     try {
       final route = CachedRoute.fromJson(jsonDecode(raw));
       if (route == null) {
-        debugPrint('[OfflineCache] stored route for $trainNumber '
-            '$journeyDate was unusable — ignoring');
+        debugPrint(
+          '[OfflineCache] stored route for $trainNumber '
+          '$journeyDate was unusable — ignoring',
+        );
       }
       return route;
     } catch (e) {
@@ -121,6 +131,38 @@ class PrefsOfflineStore implements OfflineRouteStore {
       debugPrint('[OfflineCache] could not read route for $trainNumber: $e');
       return null;
     }
+  }
+
+  @override
+  List<CachedRoute> readRoutes() {
+    final prefs = _prefs;
+    if (prefs == null) return const <CachedRoute>[];
+
+    final index = prefs.getStringList(_routeIndexKey) ?? const <String>[];
+    final routes = <CachedRoute>[];
+    for (final key in index) {
+      final raw = prefs.getString(key);
+      if (raw == null || raw.isEmpty) continue;
+      try {
+        final route = CachedRoute.fromJson(jsonDecode(raw));
+        if (route != null) routes.add(route);
+      } catch (_) {
+        // A corrupt pack is treated as absent and never blocks the others.
+      }
+    }
+    return List.unmodifiable(routes);
+  }
+
+  @override
+  Future<void> deleteRoute(CachedRoute route) async {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    final key = _routeKey(route.trainNumber, route.journeyDate);
+    await prefs.remove(key);
+    final index = (prefs.getStringList(_routeIndexKey) ?? const <String>[])
+        .where((entry) => entry != key)
+        .toList();
+    await prefs.setStringList(_routeIndexKey, index);
   }
 
   @override
@@ -196,8 +238,15 @@ class MemoryOfflineStore implements OfflineRouteStore {
   CachedRoute? readRoute({
     required String trainNumber,
     required String journeyDate,
-  }) =>
-      _routes['${trainNumber.toUpperCase()}_$journeyDate'];
+  }) => _routes['${trainNumber.toUpperCase()}_$journeyDate'];
+
+  @override
+  List<CachedRoute> readRoutes() => List.unmodifiable(_routes.values.toList());
+
+  @override
+  Future<void> deleteRoute(CachedRoute route) async {
+    _routes.remove('${route.trainNumber.toUpperCase()}_${route.journeyDate}');
+  }
 
   @override
   Future<void> saveSession(OfflineSession session) async => _session = session;
@@ -252,8 +301,10 @@ Future<CachedRoute> backfillCoordinates(CachedRoute route) async {
   }).toList();
 
   if (added == 0) return route;
-  debugPrint('[OfflineCache] back-filled $added station coordinates for '
-      '${route.trainNumber} from the bundled asset');
+  debugPrint(
+    '[OfflineCache] back-filled $added station coordinates for '
+    '${route.trainNumber} from the bundled asset',
+  );
 
   return CachedRoute(
     trainNumber: route.trainNumber,
@@ -261,5 +312,6 @@ Future<CachedRoute> backfillCoordinates(CachedRoute route) async {
     journeyDate: route.journeyDate,
     stations: stations,
     cachedAt: route.cachedAt,
+    coachPosition: route.coachPosition,
   );
 }

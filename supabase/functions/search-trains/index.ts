@@ -6,13 +6,15 @@ import {
   normalizeError,
   RailKitError,
   rk,
+  toRailkitDate,
   TTL,
 } from "../_shared/railkit.ts";
+import { requestFingerprint } from "../_shared/security.ts";
 
 // POST { from: "KYJ", to: "SBC", date?: "YYYY-MM-DD" }
 // -> { data, cached, usage }
 //
-// Cache-first (8h per route pair). The RailKit key never leaves the server.
+// Cache-first (1h per route/date pair). The RailKit key never leaves the server.
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -31,33 +33,25 @@ Deno.serve(async (req) => {
       );
     }
     if (date && !ISO_DATE.test(date)) {
-      return json({ error: "date must be YYYY-MM-DD", code: "validation" }, 400);
+      return json(
+        { error: "date must be YYYY-MM-DD", code: "validation" },
+        400,
+      );
     }
 
-    // IMPORTANT: `date` is accepted but deliberately NOT forwarded to RailKit.
-    //
-    // The ORIGINAL reason no longer applies. Under the npm SDK, passing the
-    // optional 3rd argument made the API reject the request with HTTP 502 "SDK
-    // signature mismatch" (verified: 2 args -> 200, 3 args -> 502 for the same
-    // route). Since `_shared/railkit.ts` moved to the REST endpoints, `date` is a
-    // plain query parameter (`?date=DD-MM-YYYY`) and that failure cannot occur —
-    // `rk.search` now accepts and forwards it correctly.
-    //
-    // The REMAINING reason still holds, and it is a quota decision. The undated
-    // response is a full timetable that already carries `running_days` per train,
-    // so the client can tell which services run on a chosen date without asking
-    // the API. Keeping the date out of the request AND out of the cache key means
-    // one cache entry per route pair instead of one per pair+date — which on a
-    // 50-requests-per-MONTH tier is the difference between a warm cache and
-    // burning the budget on the same route across five dates.
-    //
-    // To make it date-specific, both lines below have to change together:
-    // `cacheKey: \`search:${from}:${to}:${date ?? "any"}\`` and
-    // `run: () => rk.search(from, to, date ? toRailkitDate(date) : undefined)`.
-    // Forwarding the date without keying on it would serve one date's results
-    // for another.
-    const data = await rk.search(from, to);
-    return json({ data, cached: false });
+    // The current REST API accepts the optional date as DD-MM-YYYY. Include the
+    // converted value in the cache key so one journey date cannot reuse another's
+    // date-specific result.
+    const rkDate = date ? toRailkitDate(date) : undefined;
+    const res = await cachedCall({
+      db: admin(),
+      method: "search",
+      cacheKey: `search:${from}:${to}:${rkDate ?? "all"}`,
+      ttlSeconds: TTL.search,
+      requestKey: await requestFingerprint(req),
+      run: () => rk.search(from, to, rkDate),
+    });
+    return json(res);
   } catch (err) {
     const e = err instanceof RailKitError ? err : normalizeError(err);
     return json({ error: e.message, code: e.code }, e.status);

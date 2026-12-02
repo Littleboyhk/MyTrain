@@ -43,7 +43,6 @@ dependencies:
   supabase_flutter: ^2.16.0
   geolocator: ^14.0.3
   http: ^1.2.0
-  flutter_dotenv: ^5.1.0
   shared_preferences: ^2.5.2
   google_fonts: ^8.2.0
   connectivity_plus: ^7.3.1
@@ -54,6 +53,11 @@ dependencies:
   # Already in the lockfile as a transitive dep of supabase_flutter at 6.3.2, so
   # promoting it to a direct dependency resolves without a new download.
   url_launcher: ^6.3.2
+  flutter_secure_storage: ^11.2.0
+  three_js: ^0.3.0
+  path_provider: ^2.1.6
+  crypto: ^3.0.8
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:
@@ -94,8 +98,10 @@ flutter:
     # see that file for the vintage and coverage caveats.
     - assets/data/train_names.json
     - assets/data/junction_corridors.json
+    # All operational Indian metro networks, lines, stations, coordinates and
+    # published schedule/fare metadata (~124 KB, loaded lazily on first use).
+    - assets/data/metro_networks.json
     - assets/branding/
-    - .env
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

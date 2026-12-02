@@ -579,6 +579,12 @@ abstract class L10n {
   /// **'By Train No.'**
   String get searchByTrainNo;
 
+  /// No description provided for @searchByMetro.
+  ///
+  /// In en, this message translates to:
+  /// **'Metro'**
+  String get searchByMetro;
+
   /// No description provided for @fieldFrom.
   ///
   /// In en, this message translates to:
@@ -759,6 +765,12 @@ abstract class L10n {
   /// **'MAP VIEW'**
   String get sectionMapView;
 
+  /// No description provided for @sectionThreeDView.
+  ///
+  /// In en, this message translates to:
+  /// **'3D LIVE VIEW'**
+  String get sectionThreeDView;
+
   /// No description provided for @sectionSearchResults.
   ///
   /// In en, this message translates to:
@@ -854,6 +866,36 @@ abstract class L10n {
   /// In en, this message translates to:
   /// **'Every train card in your search results now loads a satellite map of its route.'**
   String get mapViewOnNote;
+
+  /// No description provided for @threeDViewSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'3D train & station view'**
+  String get threeDViewSetting;
+
+  /// No description provided for @threeDViewSettingHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch an interactive 3D train and station diorama while tracking'**
+  String get threeDViewSettingHint;
+
+  /// No description provided for @threeDViewOffNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Off by default to keep the app small — 3D train & station models are downloaded only if you enable this.'**
+  String get threeDViewOffNote;
+
+  /// No description provided for @threeDDownloadPack.
+  ///
+  /// In en, this message translates to:
+  /// **'Download 3D pack'**
+  String get threeDDownloadPack;
+
+  /// No description provided for @threeDClearCache.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete 3D pack'**
+  String get threeDClearCache;
 
   /// No description provided for @compactResultsSetting.
   ///

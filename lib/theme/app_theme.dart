@@ -17,16 +17,17 @@ class AppTheme {
   /// `appFont` setting in `main.dart`.
   static ThemeData themeFor(AppPalette p, {String? fontFamily}) {
     final base = ThemeData(brightness: p.brightness, useMaterial3: true);
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: AppColors.accent,
-      brightness: p.brightness,
-    ).copyWith(
-      primary: AppColors.accent,
-      secondary: AppColors.accentViolet,
-      surface: p.surface,
-      onSurface: p.textPrimary,
-      error: AppColors.cancelled,
-    );
+    final colorScheme =
+        ColorScheme.fromSeed(
+          seedColor: AppColors.accent,
+          brightness: p.brightness,
+        ).copyWith(
+          primary: AppColors.accent,
+          secondary: AppColors.accentViolet,
+          surface: p.surface,
+          onSurface: p.textPrimary,
+          error: AppColors.cancelled,
+        );
 
     return base.copyWith(
       // Transparent so the global AuroraBackground shows through every route.
@@ -34,11 +35,63 @@ class AppTheme {
       colorScheme: colorScheme,
       textTheme: _textTheme(base.textTheme, p, fontFamily),
       iconTheme: IconThemeData(color: p.textPrimary),
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
+      ),
+      dividerTheme: DividerThemeData(
+        color: p.lineMuted,
+        thickness: 1,
+        space: 1,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: p.surfaceHint,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
+        hintStyle: TextStyle(color: p.textMuted),
+        labelStyle: TextStyle(color: p.textSecondary),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: p.lineMuted),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: p.lineMuted),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: AppColors.accent, width: 1.5),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: p.surfaceElevated,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        titleTextStyle: TextStyle(
+          color: p.textPrimary,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+        ),
+        contentTextStyle: TextStyle(color: p.textSecondary, height: 1.4),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: p.surfaceElevated,
+        surfaceTintColor: Colors.transparent,
+        modalBackgroundColor: p.surfaceElevated,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: p.surfaceElevated,
+        contentTextStyle: TextStyle(color: p.textPrimary),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        behavior: SnackBarBehavior.floating,
       ),
       splashFactory: NoSplash.splashFactory,
       splashColor: Colors.transparent,
@@ -96,7 +149,11 @@ class AppTheme {
     'NotoSansOriya', // or
   ];
 
-  static TextTheme _textTheme(TextTheme base, AppPalette p, String? fontFamily) {
+  static TextTheme _textTheme(
+    TextTheme base,
+    AppPalette p,
+    String? fontFamily,
+  ) {
     TextTheme source;
     if (fontFamily == null) {
       source = base;
@@ -149,54 +206,54 @@ class AppText {
 
   /// Big, bold numerals (times, distance, ETA).
   static TextStyle get hugeNumeral => TextStyle(
-        fontSize: 44,
-        fontWeight: FontWeight.w800,
-        letterSpacing: -1.5,
-        height: 1.0,
-        color: AppColors.textPrimary,
-      );
+    fontSize: 44,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -1.5,
+    height: 1.0,
+    color: AppColors.textPrimary,
+  );
 
   static TextStyle get bigNumeral => TextStyle(
-        fontSize: 30,
-        fontWeight: FontWeight.w800,
-        letterSpacing: -1.0,
-        height: 1.0,
-        color: AppColors.textPrimary,
-      );
+    fontSize: 30,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -1.0,
+    height: 1.0,
+    color: AppColors.textPrimary,
+  );
 
   static TextStyle get timeNumeral => TextStyle(
-        fontSize: 18,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.3,
-        color: AppColors.textPrimary,
-      );
+    fontSize: 18,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.3,
+    color: AppColors.textPrimary,
+  );
 
   /// Uppercase micro-labels ("LIVE", "NEXT STOP") with generous tracking.
   static TextStyle get overline => TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 2.0,
-        color: AppColors.textSecondary,
-      );
+    fontSize: 11,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 2.0,
+    color: AppColors.textSecondary,
+  );
 
   static TextStyle get label => TextStyle(
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.2,
-        color: AppColors.textSecondary,
-      );
+    fontSize: 13,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.2,
+    color: AppColors.textSecondary,
+  );
 
   static TextStyle get stationName => TextStyle(
-        fontSize: 16,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.1,
-        color: AppColors.textPrimary,
-      );
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.1,
+    color: AppColors.textPrimary,
+  );
 
   static TextStyle get titleStrong => TextStyle(
-        fontSize: 17,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.1,
-        color: AppColors.textPrimary,
-      );
+    fontSize: 17,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0.1,
+    color: AppColors.textPrimary,
+  );
 }

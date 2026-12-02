@@ -1,5 +1,16 @@
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { admin } from "../_shared/supabaseAdmin.ts";
+import {
+  allowRateLimit,
+  isIsoDate,
+  requestFingerprint,
+  TRAIN_NUMBER,
+  validAnonId,
+} from "../_shared/security.ts";
+import {
+  buildRouteFromRailRadar,
+  corridorCheck,
+} from "../_shared/journey_match.ts";
 
 // POST {
 //   train_number, journey_date,
@@ -71,12 +82,19 @@ Deno.serve(async (req) => {
       anon_id,
     } = b;
 
-    if (!train_number || !journey_date) {
-      return json({ error: "train_number and journey_date required" }, 400);
+    if (typeof train_number !== "string" || !TRAIN_NUMBER.test(train_number.trim())) {
+      return json({ error: "valid train_number required" }, 400);
+    }
+    if (!isIsoDate(journey_date)) {
+      return json({ error: "journey_date must be a real YYYY-MM-DD date" }, 400);
+    }
+    if (!validAnonId(anon_id) || !SALT) {
+      return json({ error: "anonymous contributor identity unavailable" }, 503);
     }
 
     if (typeof lat !== "number" || typeof lng !== "number" ||
-        lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        !Number.isFinite(lat) || !Number.isFinite(lng) ||
+        lat < 6 || lat > 38 || lng < 68 || lng > 98) {
       return json({ error: "invalid lat/lng" }, 400);
     }
 
@@ -88,23 +106,64 @@ Deno.serve(async (req) => {
     if (mcc === null || mnc === null || cellId === null) {
       return json({ error: "mcc, mnc and cell_id required" }, 400);
     }
+    if (mcc < 1 || mcc > 999 || mnc < 0 || mnc > 999 || cellId < 0) {
+      return json({ error: "invalid cell identity" }, 400);
+    }
 
-    // Trust the device's own timestamp when it parses, since the observation may
-    // have been queued; otherwise stamp on arrival.
-    const observed = typeof observed_at === "string" && !isNaN(Date.parse(observed_at))
-      ? new Date(observed_at).toISOString()
-      : new Date().toISOString();
+    if (typeof observed_at !== "string" || isNaN(Date.parse(observed_at))) {
+      return json({ error: "observed_at must be an ISO timestamp" }, 400);
+    }
+    const observedMs = Date.parse(observed_at);
+    if (observedMs > Date.now() + 5 * 60_000 ||
+        observedMs < Date.now() - 24 * 60 * 60_000) {
+      return json({ error: "observation timestamp is too old or in the future" }, 400);
+    }
+    const observed = new Date(observedMs).toISOString();
+
+    const db = admin();
+    if (!await allowRateLimit(
+      db,
+      "submit-cell-observation",
+      await requestFingerprint(req),
+      30,
+      60,
+    )) {
+      return json({ error: "too many cell observations" }, 429);
+    }
+
+    // Do not trust the client-side map match. Only use route geometry already
+    // cached by the tracking flow; this endpoint must never spend provider quota
+    // merely to validate an untrusted submission.
+    const { data: cachedRoute, error: routeError } = await db
+      .from("railradar_cache")
+      .select("response_json, expires_at")
+      .eq("cache_key", `route_detail:${train_number.trim()}`)
+      .maybeSingle();
+    if (routeError || !cachedRoute ||
+        new Date(cachedRoute.expires_at).getTime() <= Date.now()) {
+      return json({ error: "route validation is temporarily unavailable" }, 503);
+    }
+    const route = buildRouteFromRailRadar(cachedRoute.response_json);
+    const corridor = corridorCheck(
+      route,
+      lat,
+      lng,
+      num(b.gps_accuracy_m),
+    );
+    if (corridor.unknown || !corridor.insideCorridor || corridor.chainageKm === null) {
+      return json({ error: "observation is outside the train route" }, 400);
+    }
 
     // Scoped per journey, matching submit-position: the digest identifies a
     // contributor within one train-day and is useless for linking across them.
-    const deviceId = anon_id && SALT
-      ? await hmac(SALT, `${anon_id}:${train_number}:${journey_date}`)
-      : null;
+    const deviceId = await hmac(
+      SALT,
+      `${train_number.trim()}:${journey_date}:${anon_id}`,
+    );
 
-    const db = admin();
     const { error } = await db.from("cell_tower_logs").insert({
       device_id: deviceId,
-      train_number,
+      train_number: train_number.trim(),
       journey_date,
       radio_type: typeof radio_type === "string" ? radio_type : null,
       mcc,
@@ -113,7 +172,9 @@ Deno.serve(async (req) => {
       cell_id: cellId,
       lat,
       lng,
-      along_km: num(b.along_km),
+      // Server-derived chainage prevents a caller from poisoning the tower
+      // aggregate with an arbitrary route distance.
+      along_km: corridor.chainageKm,
       gps_accuracy_m: num(b.gps_accuracy_m),
       signal_dbm: int(b.signal_dbm),
       observed_at: observed,

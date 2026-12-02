@@ -39,7 +39,9 @@ class _FareLookupScreenState extends ConsumerState<FareLookupScreen> {
     super.initState();
     _fromCtrl = TextEditingController(text: widget.initialFrom ?? 'ASN');
     _toCtrl = TextEditingController(text: widget.initialTo ?? 'NDLS');
-    _trainCtrl = TextEditingController(text: widget.initialTrainNumber ?? '12313');
+    _trainCtrl = TextEditingController(
+      text: widget.initialTrainNumber ?? '12313',
+    );
     _fetch();
   }
 
@@ -57,6 +59,11 @@ class _FareLookupScreenState extends ConsumerState<FareLookupScreen> {
     final train = _trainCtrl.text.trim();
     if (from.isEmpty || to.isEmpty || train.isEmpty) return;
 
+    final now = DateTime.now();
+    final date =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-'
+        '${now.day.toString().padLeft(2, '0')}';
+
     setState(() {
       _loading = true;
       _error = null;
@@ -68,6 +75,7 @@ class _FareLookupScreenState extends ConsumerState<FareLookupScreen> {
         trainNumber: train,
         from: from,
         to: to,
+        date: date,
       );
       final data = fareFromRailkit(res.data, from, to, train);
       if (mounted) {
@@ -104,13 +112,20 @@ class _FareLookupScreenState extends ConsumerState<FareLookupScreen> {
                   child: Row(
                     children: [
                       IconButton(
-                        icon: Icon(Icons.arrow_back_ios_new_rounded, color: g.textPrimary),
+                        icon: Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          color: g.textPrimary,
+                        ),
                         onPressed: () => Navigator.of(context).pop(),
                       ),
                       const SizedBox(width: 8),
                       Text(
                         'Fare Lookup',
-                        style: TextStyle(color: g.textPrimary, fontSize: 20, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          color: g.textPrimary,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ],
                   ),
@@ -129,7 +144,8 @@ class _FareLookupScreenState extends ConsumerState<FareLookupScreen> {
                               child: TextField(
                                 controller: _fromCtrl,
                                 style: TextStyle(color: g.textPrimary),
-                                textCapitalization: TextCapitalization.characters,
+                                textCapitalization:
+                                    TextCapitalization.characters,
                                 decoration: InputDecoration(
                                   labelText: 'From',
                                   labelStyle: TextStyle(color: g.textSecondary),
@@ -138,13 +154,17 @@ class _FareLookupScreenState extends ConsumerState<FareLookupScreen> {
                               ),
                             ),
                             const SizedBox(width: 12),
-                            Icon(Icons.arrow_forward_rounded, color: AppColors.accent),
+                            Icon(
+                              Icons.arrow_forward_rounded,
+                              color: AppColors.accent,
+                            ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: TextField(
                                 controller: _toCtrl,
                                 style: TextStyle(color: g.textPrimary),
-                                textCapitalization: TextCapitalization.characters,
+                                textCapitalization:
+                                    TextCapitalization.characters,
                                 decoration: InputDecoration(
                                   labelText: 'To',
                                   labelStyle: TextStyle(color: g.textSecondary),
@@ -163,7 +183,7 @@ class _FareLookupScreenState extends ConsumerState<FareLookupScreen> {
                                 style: TextStyle(color: g.textPrimary),
                                 keyboardType: TextInputType.number,
                                 decoration: InputDecoration(
-                                  labelText: 'Train No (Optional)',
+                                  labelText: 'Train No (5 digits)',
                                   labelStyle: TextStyle(color: g.textSecondary),
                                   border: const OutlineInputBorder(),
                                 ),
@@ -173,10 +193,19 @@ class _FareLookupScreenState extends ConsumerState<FareLookupScreen> {
                             ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.accent,
-                                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 16,
+                                ),
                               ),
-                              icon: const Icon(Icons.search_rounded, color: Colors.white),
-                              label: const Text('Lookup', style: TextStyle(color: Colors.white)),
+                              icon: const Icon(
+                                Icons.search_rounded,
+                                color: Colors.white,
+                              ),
+                              label: const Text(
+                                'Lookup',
+                                style: TextStyle(color: Colors.white),
+                              ),
                               onPressed: _fetch,
                             ),
                           ],
@@ -193,59 +222,79 @@ class _FareLookupScreenState extends ConsumerState<FareLookupScreen> {
                   child: _loading
                       ? const Center(child: CircularProgressIndicator())
                       : _error != null
-                          ? Center(child: Text(_error!, style: TextStyle(color: AppColors.delayed)))
-                          : _fare == null || _fare!.fares.isEmpty
-                              ? Center(child: Text('No fare breakdown available.', style: TextStyle(color: g.textSecondary)))
-                              : ListView.builder(
-                                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                                  itemCount: _fare!.fares.length,
-                                  itemBuilder: (context, i) {
-                                    final item = _fare!.fares[i];
-                                    return Padding(
-                                      padding: const EdgeInsets.only(bottom: 12.0),
-                                      child: GlassContainer(
-                                        padding: const EdgeInsets.all(16),
-                                        child: Row(
-                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Row(
-                                              children: [
-                                                Container(
-                                                  padding: const EdgeInsets.all(10),
-                                                  decoration: BoxDecoration(
-                                                    color: AppColors.accent.withValues(alpha: 0.15),
-                                                    borderRadius: BorderRadius.circular(8),
-                                                  ),
-                                                  child: Text(
-                                                    item.classCode,
-                                                    style: TextStyle(
-                                                      color: AppColors.accent,
-                                                      fontWeight: FontWeight.bold,
-                                                      fontSize: 16,
-                                                    ),
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 12),
-                                                Text(
-                                                  item.className.isEmpty ? 'Class ${item.classCode}' : item.className,
-                                                  style: TextStyle(color: g.textPrimary, fontSize: 15),
-                                                ),
-                                              ],
+                      ? Center(
+                          child: Text(
+                            _error!,
+                            style: TextStyle(color: AppColors.delayed),
+                          ),
+                        )
+                      : _fare == null || _fare!.fares.isEmpty
+                      ? Center(
+                          child: Text(
+                            'No fare breakdown available.',
+                            style: TextStyle(color: g.textSecondary),
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          itemCount: _fare!.fares.length,
+                          itemBuilder: (context, i) {
+                            final item = _fare!.fares[i];
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 12.0),
+                              child: GlassContainer(
+                                padding: const EdgeInsets.all(16),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(10),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.accent.withValues(
+                                              alpha: 0.15,
                                             ),
-                                            Text(
-                                              '₹${item.totalFare.toStringAsFixed(0)}',
-                                              style: TextStyle(
-                                                color: g.textPrimary,
-                                                fontSize: 22,
-                                                fontWeight: FontWeight.bold,
-                                              ),
+                                            borderRadius: BorderRadius.circular(
+                                              8,
                                             ),
-                                          ],
+                                          ),
+                                          child: Text(
+                                            item.classCode,
+                                            style: TextStyle(
+                                              color: AppColors.accent,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 16,
+                                            ),
+                                          ),
                                         ),
+                                        const SizedBox(width: 12),
+                                        Text(
+                                          item.className.isEmpty
+                                              ? 'Class ${item.classCode}'
+                                              : item.className,
+                                          style: TextStyle(
+                                            color: g.textPrimary,
+                                            fontSize: 15,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    Text(
+                                      '₹${item.totalFare.toStringAsFixed(0)}',
+                                      style: TextStyle(
+                                        color: g.textPrimary,
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.bold,
                                       ),
-                                    );
-                                  },
+                                    ),
+                                  ],
                                 ),
+                              ),
+                            );
+                          },
+                        ),
                 ),
               ],
             ),

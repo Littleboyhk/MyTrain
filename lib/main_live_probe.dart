@@ -1,6 +1,6 @@
 // TEMPORARY VERIFICATION ENTRYPOINT — delete after the marker check.
 //
-// Mirrors main() exactly (dotenv, Supabase.initialize, SharedPreferences,
+// Mirrors main() exactly (Supabase.initialize, SharedPreferences,
 // GlassQuality, theme, locale) but opens straight onto LiveTrackingScreen so the
 // live tracking screen can be reached against the real backend without driving
 // the home screen search.
@@ -18,7 +18,6 @@
 // The screen's own day selector defaults to TODAY (index 1), which is correct
 // here: this train's running instance started today (runDate 13-Aug-2026).
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -52,12 +51,6 @@ const TrainSummary kProbeTrain = TrainSummary(
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   GlassQuality.instance.ensureMonitoring();
-
-  try {
-    await dotenv.load(fileName: '.env');
-  } catch (e) {
-    debugPrint('[probe] no .env: $e');
-  }
 
   StationCoords.tryLoad();
 
@@ -94,8 +87,13 @@ class _ProbeApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(themeModeProvider);
     final language = ref.watch(languageProvider);
-    final fontFamily =
-        ref.watch(appSettingsProvider.select((s) => s.appFont)).googleFamily;
+    final fontFamily = ref
+        .watch(appSettingsProvider.select((s) => s.appFont))
+        .googleFamily;
+    final reduceEffects = ref.watch(
+      appSettingsProvider.select((s) => s.reduceEffects),
+    );
+    GlassQuality.instance.setReducedEffects(reduceEffects);
 
     final platformBrightness =
         WidgetsBinding.instance.platformDispatcher.platformBrightness;
@@ -104,8 +102,9 @@ class _ProbeApp extends ConsumerWidget {
       ThemeMode.dark => Brightness.dark,
       ThemeMode.system => platformBrightness,
     };
-    AppColors.palette =
-        effective == Brightness.dark ? AppPalette.dark : AppPalette.light;
+    AppColors.palette = effective == Brightness.dark
+        ? AppPalette.dark
+        : AppPalette.light;
 
     return MaterialApp(
       // Findable window title, so the capture script can foreground this tab.

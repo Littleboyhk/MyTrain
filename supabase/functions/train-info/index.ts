@@ -8,6 +8,7 @@ import {
   TRAIN_NO,
   TTL,
 } from "../_shared/railkit.ts";
+import { requestFingerprint } from "../_shared/security.ts";
 
 // POST { train_number: "12677" } -> { data, cached, usage }
 //
@@ -40,6 +41,7 @@ Deno.serve(async (req) => {
       method: "train_info",
       cacheKey: `train_info:${trainNumber}`,
       ttlSeconds: TTL.trainInfo,
+      requestKey: await requestFingerprint(req),
       run: () => rk.trainInfo(trainNumber),
     });
     return json(res);

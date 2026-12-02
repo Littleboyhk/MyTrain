@@ -7,6 +7,13 @@ import {
   scheduledArrivalEpochMs,
   scheduledDepartureEpochMs,
 } from "../_shared/journey_match.ts";
+import {
+  allowRateLimit,
+  isIsoDate,
+  requestFingerprint,
+  TRAIN_NUMBER,
+  validAnonId,
+} from "../_shared/security.ts";
 
 // POST {
 //   train_number, journey_date, coach_code, category,
@@ -109,14 +116,17 @@ Deno.serve(async (req) => {
     const b = await req.json();
     const { train_number, journey_date, category, anon_id } = b;
 
-    if (!train_number || typeof train_number !== "string") {
-      return json({ error: "train_number required" }, 400);
+    if (typeof train_number !== "string" || !TRAIN_NUMBER.test(train_number.trim())) {
+      return json({ error: "valid train_number required" }, 400);
     }
     // Scoping to the journey date is not optional: the same train number runs a
     // different rake every day, and a report attached to the wrong day would warn
     // passengers about a problem that is not on their train.
-    if (typeof journey_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(journey_date)) {
-      return json({ error: "journey_date required as YYYY-MM-DD" }, 400);
+    if (!isIsoDate(journey_date)) {
+      return json({ error: "journey_date must be a real YYYY-MM-DD date" }, 400);
+    }
+    if (!validAnonId(anon_id) || !SALT) {
+      return json({ error: "anonymous contributor identity unavailable" }, 503);
     }
 
     const coach = coachCode(b.coach_code);
@@ -147,6 +157,15 @@ Deno.serve(async (req) => {
     const hasCoords = lat !== null && lng !== null;
 
     const db = admin();
+    if (!await allowRateLimit(
+      db,
+      "submit-coach-report",
+      await requestFingerprint(req),
+      20,
+      60 * 60,
+    )) {
+      return json({ error: "too many coach reports" }, 429);
+    }
     const nowMs = Date.now();
 
     // -----------------------------------------------------------------------
@@ -189,9 +208,10 @@ Deno.serve(async (req) => {
     // Scoped per journey, matching submit-position and submit-cell-observation:
     // the digest identifies a contributor within one train-day and is useless for
     // linking across them.
-    const deviceId = anon_id && SALT
-      ? await hmac(SALT, `${anon_id}:${train_number}:${journey_date}`)
-      : null;
+    const deviceId = await hmac(
+      SALT,
+      `${train_number.trim()}:${journey_date}:${anon_id}`,
+    );
 
     // -----------------------------------------------------------------------
     // Flag checks. Nothing BELOW THIS LINE rejects the submission — the row is
@@ -213,7 +233,7 @@ Deno.serve(async (req) => {
         .from("coach_condition_reports")
         .select("id", { count: "exact", head: true })
         .eq("device_id", deviceId)
-        .eq("train_number", train_number)
+        .eq("train_number", train_number.trim())
         .eq("journey_date", journey_date)
         .eq("coach_code", coach)
         .eq("category", category)
@@ -224,7 +244,7 @@ Deno.serve(async (req) => {
         .from("coach_condition_reports")
         .select("id", { count: "exact", head: true })
         .eq("device_id", deviceId)
-        .eq("train_number", train_number)
+        .eq("train_number", train_number.trim())
         .eq("journey_date", journey_date);
       if ((volume.count ?? 0) >= MAX_PER_JOURNEY) flags.push("rate_limited");
     }
@@ -240,8 +260,8 @@ Deno.serve(async (req) => {
       try {
         // Normally free: reads the same 24h-cached RailRadar route detail the
         // timeline already fetched when the user opened this train.
-        const { route } = await loadRoute(db, train_number);
-        const verdict = corridorCheck(route, lat, lng, accuracyM);
+        const { route } = await loadRoute(db, train_number.trim());
+        const verdict = corridorCheck(route, lat!, lng!, accuracyM);
         corridorOffsetM = verdict.offsetM;
         // `unknown` means there was nothing to check against, which is not
         // evidence of anything. Never flag on it.
@@ -249,18 +269,18 @@ Deno.serve(async (req) => {
           flags.push("outside_corridor_bounds");
         }
       } catch (err) {
-        // Route unavailable — uncached and the daily RailRadar quota is spent, or
-        // the upstream is down. The report must still be filed: losing a real
-        // warning because a third-party API is rate-limited would be the wrong
-        // trade. Unchecked, not flagged.
+        // Route-unchecked coordinates must never become public warnings. A real
+        // passenger can retry once route data is available; an attacker must not
+        // use an upstream outage as a way around plausibility checks.
         console.warn(`[submit-coach-report] corridor check skipped: ${err}`);
+        flags.push("route_check_unavailable");
       }
     }
 
     const flagged = flags.length > 0;
     const { error } = await db.from("coach_condition_reports").insert({
       device_id: deviceId,
-      train_number,
+      train_number: train_number.trim(),
       journey_date,
       coach_code: coach,
       category,
@@ -279,7 +299,7 @@ Deno.serve(async (req) => {
     // `flagged` is returned for moderation tooling and debugging. The client
     // deliberately does NOT surface it: telling a griefer their submission was
     // caught only teaches them how to avoid the check next time.
-    return json({ ok: true, flagged, flags });
+    return json({ ok: true });
   } catch (err) {
     return json({ error: String(err) }, 500);
   }

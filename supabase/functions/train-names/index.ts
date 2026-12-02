@@ -1,6 +1,7 @@
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { admin } from "../_shared/supabaseAdmin.ts";
 import { normalizeTrainNumbers } from "../_shared/train_names.ts";
+import { allowRateLimit, requestFingerprint } from "../_shared/security.ts";
 
 // POST { train_numbers: ["16525", "12951"] } -> { names: { "16525": "..." } }
 //
@@ -52,7 +53,18 @@ Deno.serve(async (req) => {
       return json({ names: {}, count: 0 });
     }
 
-    const { data, error } = await admin()
+    const db = admin();
+    if (!await allowRateLimit(
+      db,
+      "train-names",
+      await requestFingerprint(req),
+      60,
+      60,
+    )) {
+      return json({ error: "too many requests" }, 429);
+    }
+
+    const { data, error } = await db
       .from("train_names")
       .select("train_number, name, source")
       .in("train_number", numbers)

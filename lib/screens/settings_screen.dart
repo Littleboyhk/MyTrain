@@ -10,6 +10,7 @@ import '../data/phone_auth_service.dart';
 import '../data/sos_audit_log.dart';
 import '../data/spot_notification_service.dart';
 import '../data/theme_controller.dart';
+import '../data/three_d_asset_service.dart';
 import '../l10n/app_localizations.dart';
 import '../services/audio_service.dart';
 import '../theme/app_theme.dart';
@@ -24,6 +25,7 @@ import '../widgets/language_picker_sheet.dart';
 import '../widgets/mesh_background.dart';
 import '../widgets/phone_verification_sheet.dart';
 import 'sos_audit_screen.dart';
+import 'offline_journey_packs_screen.dart';
 
 /// App settings — focused on appearance (light / dark / system) and language.
 class SettingsScreen extends ConsumerWidget {
@@ -65,10 +67,14 @@ class SettingsScreen extends ConsumerWidget {
                 _sectionLabel(context, 'TIMETABLE & DATA'),
                 const SizedBox(height: 12),
                 _timetableCard(context, ref),
+                const SizedBox(height: 12),
+                _offlinePacksCard(context, ref),
                 const SizedBox(height: 28),
                 _sectionLabel(context, L10n.of(context).sectionAppearance),
                 const SizedBox(height: 12),
                 _themeSelector(context, ref, mode),
+                const SizedBox(height: 12),
+                _effectsCard(context, ref, settings),
                 const SizedBox(height: 12),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -105,6 +111,10 @@ class SettingsScreen extends ConsumerWidget {
                 _sectionLabel(context, L10n.of(context).sectionMapView),
                 const SizedBox(height: 12),
                 _mapViewCard(context, ref, settings),
+                const SizedBox(height: 28),
+                _sectionLabel(context, L10n.of(context).sectionThreeDView),
+                const SizedBox(height: 12),
+                _threeDViewCard(context, ref, settings),
                 const SizedBox(height: 28),
                 _sectionLabel(context, L10n.of(context).sectionAlarm),
                 const SizedBox(height: 12),
@@ -195,6 +205,30 @@ class SettingsScreen extends ConsumerWidget {
   void _apply(WidgetRef ref, ThemeMode mode) {
     Haptics.selection();
     ref.read(themeModeProvider.notifier).set(mode);
+  }
+
+  Widget _effectsCard(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings settings,
+  ) {
+    return GlassContainer(
+      radius: 22,
+      blurSigma: 20,
+      strong: true,
+      padding: const EdgeInsets.all(6),
+      child: _switchRow(
+        context,
+        icon: Icons.spa_rounded,
+        title: 'Reduce visual effects',
+        subtitle: 'Use calmer surfaces and less battery-intensive blur',
+        value: settings.reduceEffects,
+        onChanged: (value) {
+          Haptics.selection();
+          ref.read(appSettingsProvider.notifier).setReduceEffects(value);
+        },
+      ),
+    );
   }
 
   /// Brief glass confirmation pill, floated above the dock.
@@ -354,10 +388,7 @@ class SettingsScreen extends ConsumerWidget {
           children: [
             Text(
               ageLabel,
-              style: AppText.label.copyWith(
-                color: g.textMuted,
-                fontSize: 12.5,
-              ),
+              style: AppText.label.copyWith(color: g.textMuted, fontSize: 12.5),
             ),
             const SizedBox(width: 6),
             Icon(Icons.chevron_right_rounded, size: 20, color: g.textMuted),
@@ -390,6 +421,38 @@ class SettingsScreen extends ConsumerWidget {
               textColor: Colors.white,
             );
           }
+        },
+      ),
+    );
+  }
+
+  Widget _offlinePacksCard(BuildContext context, WidgetRef ref) {
+    final g = context.glass;
+    final count = ref.watch(offlineRouteStoreProvider).readRoutes().length;
+    return GlassContainer(
+      radius: 22,
+      blurSigma: 20,
+      strong: true,
+      padding: const EdgeInsets.all(6),
+      child: _accountRow(
+        context,
+        icon: Icons.download_for_offline_rounded,
+        title: 'Offline Journey Packs',
+        subtitle: count == 0
+            ? 'Save routes, timetables and coach details for no-signal travel'
+            : '$count saved ${count == 1 ? 'journey' : 'journeys'} available without data',
+        trailing: Icon(
+          Icons.chevron_right_rounded,
+          size: 20,
+          color: g.textMuted,
+        ),
+        onTap: () {
+          Haptics.tap();
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const OfflineJourneyPacksScreen(),
+            ),
+          );
         },
       ),
     );
@@ -468,8 +531,11 @@ class SettingsScreen extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               child: Row(
                 children: [
-                  Icon(Icons.info_outline_rounded,
-                      size: 15, color: context.glass.textMuted),
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 15,
+                    color: context.glass.textMuted,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -531,7 +597,9 @@ class SettingsScreen extends ConsumerWidget {
             child: Row(
               children: [
                 Icon(
-                  on ? Icons.check_circle_outline_rounded : Icons.info_outline_rounded,
+                  on
+                      ? Icons.check_circle_outline_rounded
+                      : Icons.info_outline_rounded,
                   size: 15,
                   color: on ? g.statusGreen : g.textMuted,
                 ),
@@ -550,6 +618,215 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3D Live View
+  // ---------------------------------------------------------------------------
+
+  Widget _threeDViewCard(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings settings,
+  ) {
+    final g = context.glass;
+    final bool on = settings.enable3dView;
+    final pack = ref.watch(threeDAssetProvider);
+
+    return GlassContainer(
+      radius: 22,
+      blurSigma: 20,
+      strong: true,
+      padding: const EdgeInsets.all(6),
+      child: Column(
+        children: [
+          _switchRow(
+            context,
+            icon: on ? Icons.view_in_ar_rounded : Icons.view_in_ar_outlined,
+            title: L10n.of(context).threeDViewSetting,
+            subtitle: L10n.of(context).threeDViewSettingHint,
+            value: on,
+            onChanged: (v) {
+              Haptics.selection();
+              ref.read(appSettingsProvider.notifier).setEnable3dView(v);
+            },
+          ),
+          _divider(context),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            child: switch (pack) {
+              ThreeDPackDownloading(
+                :final progress,
+                :final currentAsset,
+              ) =>
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.downloading_rounded,
+                          size: 16,
+                          color: GlassTheme.accentViolet,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Downloading $currentAsset (${(progress * 100).round()}%)',
+                            style: AppText.label.copyWith(
+                              color: g.textPrimary,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            ref
+                                .read(threeDAssetProvider.notifier)
+                                .cancelDownload();
+                          },
+                          child: const Text('Cancel'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: progress.clamp(0.0, 1.0),
+                        minHeight: 5,
+                        color: GlassTheme.accentViolet,
+                        backgroundColor: g.fillStrong.withValues(alpha: 0.4),
+                      ),
+                    ),
+                  ],
+                ),
+              ThreeDPackReady(:final totalBytes, :final source) => Row(
+                children: [
+                  Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 16,
+                    color: g.statusGreen,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${source == ThreeDPackSource.remote ? 'HD 3D pack' : 'Starter 3D pack'} ready offline (${formatPackBytes(totalBytes)}).',
+                      style: AppText.label.copyWith(
+                        color: g.textMuted,
+                        fontSize: 12,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: () {
+                      Haptics.selection();
+                      ref.read(threeDAssetProvider.notifier).clearCache();
+                      ref
+                          .read(appSettingsProvider.notifier)
+                          .setEnable3dView(false);
+                    },
+                    child: Text(
+                      L10n.of(context).threeDClearCache,
+                      style: TextStyle(color: g.statusRed, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+              ThreeDPackError(:final message) => Row(
+                children: [
+                  Icon(Icons.error_outline_rounded, size: 16, color: g.statusRed),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      message,
+                      style: AppText.label.copyWith(
+                        color: g.statusRed,
+                        fontSize: 12,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () {
+                      Haptics.selection();
+                      ref
+                          .read(appSettingsProvider.notifier)
+                          .setEnable3dView(true);
+                      ref.read(threeDAssetProvider.notifier).downloadPack();
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: GlassTheme.accentViolet,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                    ),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+              ThreeDPackNotDownloaded(:final estimatedBytes) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: 15,
+                        color: g.textMuted,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          L10n.of(context).threeDViewOffNote,
+                          style: AppText.label.copyWith(
+                            color: g.textMuted,
+                            fontSize: 12,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        Haptics.selection();
+                        ref
+                            .read(appSettingsProvider.notifier)
+                            .setEnable3dView(true);
+                        ref.read(threeDAssetProvider.notifier).downloadPack();
+                      },
+                      icon: const Icon(Icons.download_rounded, size: 16),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: GlassTheme.accentViolet,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 9,
+                        ),
+                      ),
+                      label: Text(
+                        '${L10n.of(context).threeDDownloadPack} (~${formatPackBytes(estimatedBytes)})',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            },
           ),
         ],
       ),
@@ -645,8 +922,11 @@ class SettingsScreen extends ConsumerWidget {
         icon: Icons.music_note_rounded,
         title: L10n.of(context).alarmTone,
         subtitle: settings.alarmTone.label,
-        trailing:
-            Icon(Icons.chevron_right_rounded, size: 20, color: g.textMuted),
+        trailing: Icon(
+          Icons.chevron_right_rounded,
+          size: 20,
+          color: g.textMuted,
+        ),
         onTap: () async {
           Haptics.tap();
           final picked = await _pickAlarmTone(context, settings.alarmTone);
@@ -658,10 +938,7 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  Future<AlarmTone?> _pickAlarmTone(
-    BuildContext context,
-    AlarmTone current,
-  ) {
+  Future<AlarmTone?> _pickAlarmTone(BuildContext context, AlarmTone current) {
     final g = context.glass;
     return showModalBottomSheet<AlarmTone>(
       context: context,
@@ -685,14 +962,19 @@ class SettingsScreen extends ConsumerWidget {
             children: [
               Text(
                 L10n.of(ctx).alarmTone,
-                style: AppText.titleStrong
-                    .copyWith(color: g.textPrimary, fontSize: 19),
+                style: AppText.titleStrong.copyWith(
+                  color: g.textPrimary,
+                  fontSize: 19,
+                ),
               ),
               const SizedBox(height: 6),
               Text(
                 L10n.of(ctx).alarmTonePlaybackNote,
-                style: AppText.label
-                    .copyWith(color: g.textMuted, fontSize: 12.5, height: 1.4),
+                style: AppText.label.copyWith(
+                  color: g.textMuted,
+                  fontSize: 12.5,
+                  height: 1.4,
+                ),
               ),
               const SizedBox(height: 10),
               for (final tone in AlarmTone.values)
@@ -706,7 +988,9 @@ class SettingsScreen extends ConsumerWidget {
                     },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 13),
+                        horizontal: 8,
+                        vertical: 13,
+                      ),
                       child: Row(
                         children: [
                           Icon(
@@ -740,8 +1024,6 @@ class SettingsScreen extends ConsumerWidget {
       ),
     );
   }
-
-
 
   // ---------------------------------------------------------------------------
   // Emergency contact
@@ -783,8 +1065,11 @@ class SettingsScreen extends ConsumerWidget {
                 },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Icon(Icons.delete_outline_rounded,
-                      size: 20, color: g.statusRed),
+                  child: Icon(
+                    Icons.delete_outline_rounded,
+                    size: 20,
+                    color: g.statusRed,
+                  ),
                 ),
               ),
               onTap: () async {
@@ -803,15 +1088,21 @@ class SettingsScreen extends ConsumerWidget {
           _accountRow(
             context,
             icon: full ? Icons.lock_outline_rounded : Icons.add_rounded,
-            title: full ? 'All $kMaxEmergencyContacts slots used' : 'Add contact',
+            title: full
+                ? 'All $kMaxEmergencyContacts slots used'
+                : 'Add contact',
             subtitle: full
                 ? 'Remove one to add another'
                 : contacts.isEmpty
-                    ? 'Who should the SOS button text? Saved on this device only.'
-                    : '${kMaxEmergencyContacts - contacts.length} more can be saved',
+                ? 'Who should the SOS button text? Saved on this device only.'
+                : '${kMaxEmergencyContacts - contacts.length} more can be saved',
             trailing: full
                 ? null
-                : Icon(Icons.chevron_right_rounded, size: 20, color: g.textMuted),
+                : Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: g.textMuted,
+                  ),
             onTap: full
                 ? null
                 : () async {
@@ -831,9 +1122,12 @@ class SettingsScreen extends ConsumerWidget {
             subtitle: auditCount == 0
                 ? 'Nothing recorded yet'
                 : '$auditCount recorded ${auditCount == 1 ? 'action' : 'actions'} '
-                    '· this device only',
-            trailing:
-                Icon(Icons.chevron_right_rounded, size: 20, color: g.textMuted),
+                      '· this device only',
+            trailing: Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: g.textMuted,
+            ),
             onTap: () {
               Haptics.tap();
               Navigator.of(context).push(
@@ -929,20 +1223,20 @@ class SettingsScreen extends ConsumerWidget {
     final g = context.glass;
     final lang = ref.watch(languageProvider);
     return
-      // Material+InkWell so the ripple is clipped to the card's rounded corners.
-      Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: () async {
-            Haptics.tap();
-            final picked = await showLanguagePickerSheet(context);
-            if (picked == null || !context.mounted) return;
-            // Read the message AFTER the locale switch so the confirmation
-            // itself appears in the newly selected language.
-            _toast(context, L10n.of(context).languageChanged(picked.endonym));
-          },
-          child: Padding(
+    // Material+InkWell so the ripple is clipped to the card's rounded corners.
+    Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () async {
+          Haptics.tap();
+          final picked = await showLanguagePickerSheet(context);
+          if (picked == null || !context.mounted) return;
+          // Read the message AFTER the locale switch so the confirmation
+          // itself appears in the newly selected language.
+          _toast(context, L10n.of(context).languageChanged(picked.endonym));
+        },
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           child: Row(
             children: [
@@ -1055,8 +1349,11 @@ class SettingsScreen extends ConsumerWidget {
               icon: Icons.login_rounded,
               title: 'Sign in',
               subtitle: 'Verify your phone to chat with co-passengers',
-              trailing:
-                  Icon(Icons.chevron_right_rounded, size: 20, color: g.textMuted),
+              trailing: Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: g.textMuted,
+              ),
               onTap: () async {
                 Haptics.tap();
                 final ok = await showAccountLoginSheet(context, ref);
@@ -1141,8 +1438,10 @@ class SettingsScreen extends ConsumerWidget {
             children: [
               Text(
                 'Sign out?',
-                style: AppText.titleStrong
-                    .copyWith(color: g.textPrimary, fontSize: 19),
+                style: AppText.titleStrong.copyWith(
+                  color: g.textPrimary,
+                  fontSize: 19,
+                ),
               ),
               const SizedBox(height: 6),
               Text(
@@ -1195,9 +1494,7 @@ class SettingsScreen extends ConsumerWidget {
         height: 50,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: destructive
-              ? g.statusRed.withValues(alpha: 0.16)
-              : g.fill,
+          color: destructive ? g.statusRed.withValues(alpha: 0.16) : g.fill,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
             color: destructive
@@ -1256,8 +1553,10 @@ class SettingsScreen extends ConsumerWidget {
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: AppText.label
-                      .copyWith(color: g.textMuted, fontSize: 12.5),
+                  style: AppText.label.copyWith(
+                    color: g.textMuted,
+                    fontSize: 12.5,
+                  ),
                 ),
               ],
             ),
@@ -1286,9 +1585,19 @@ class SettingsScreen extends ConsumerWidget {
       padding: const EdgeInsets.all(6),
       child: Column(
         children: [
-          _aboutRow(context, Icons.train_rounded, L10n.of(context).appName, L10n.of(context).aboutVersion('1.0.0')),
+          _aboutRow(
+            context,
+            Icons.train_rounded,
+            L10n.of(context).appName,
+            L10n.of(context).aboutVersion('1.0.0'),
+          ),
           _divider(context),
-          _aboutRow(context, Icons.hub_rounded, L10n.of(context).aboutCoverage, L10n.of(context).aboutCoverageValue('8,989')),
+          _aboutRow(
+            context,
+            Icons.hub_rounded,
+            L10n.of(context).aboutCoverage,
+            L10n.of(context).aboutCoverageValue('8,989'),
+          ),
           _divider(context),
           _aboutRow(
             context,
@@ -1349,12 +1658,12 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Widget _divider(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: Container(
-          height: 1,
-          color: context.glass.border.withValues(alpha: 0.15),
-        ),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 14),
+    child: Container(
+      height: 1,
+      color: context.glass.border.withValues(alpha: 0.15),
+    ),
+  );
 }
 
 /// Opens Settings with the Emergency Contact editor already up.
@@ -1448,7 +1757,9 @@ class _ThemeOption extends StatelessWidget {
                 boxShadow: selected
                     ? [
                         BoxShadow(
-                          color: GlassTheme.accentViolet.withValues(alpha: 0.35),
+                          color: GlassTheme.accentViolet.withValues(
+                            alpha: 0.35,
+                          ),
                           blurRadius: 18,
                           spreadRadius: -2,
                         ),

@@ -559,7 +559,7 @@ class TrainRepository {
     );
   }
 
-  /// In-flight searches, keyed `FROM|TO`. NOT a result cache — entries are
+  /// In-flight searches, keyed `FROM|TO|DATE`. NOT a result cache — entries are
   /// removed the moment the request settles.
   ///
   /// QUOTA FIX: tapping Search fires two identical lookups at once — the home
@@ -573,8 +573,8 @@ class TrainRepository {
   /// The budget is [RAILKIT_MONTHLY_LIMIT] — 10,000 on the current Enterprise
   /// plan, not the 50 this note used to cite.
   ///
-  /// Keyed without the date on purpose, matching the server cache key: RailKit's
-  /// search ignores the date, so same-route requests are interchangeable.
+  /// The current REST API accepts a journey date, so requests for different dates
+  /// must not share an in-flight Future or a date-specific response.
   static final Map<String, Future<List<TrainSummary>>> _inFlight = {};
 
   /// Returns real verified trains for the station pair.
@@ -583,11 +583,17 @@ class TrainRepository {
     RailStation to, {
     DateTime? date,
   }) {
-    final key = '${from.code.toUpperCase()}|${to.code.toUpperCase()}';
+    final iso = date == null
+        ? 'all'
+        : '${date.year}-${date.month.toString().padLeft(2, '0')}-'
+              '${date.day.toString().padLeft(2, '0')}';
+    final key = '${from.code.toUpperCase()}|${to.code.toUpperCase()}|$iso';
     final existing = _inFlight[key];
     if (existing != null) {
-      debugPrint('[TrainRepository] joining in-flight search $key '
-          '(saved a RailKit request)');
+      debugPrint(
+        '[TrainRepository] joining in-flight search $key '
+        '(saved a RailKit request)',
+      );
       return existing;
     }
     final future = _fetchBetween(from, to, date: date);
@@ -608,7 +614,7 @@ class TrainRepository {
     await TrainNameCatalog.tryLoad();
 
     // 0) RailKit via Supabase (preferred): server-cached + quota-tracked, so
-    //    repeat searches for the same route cost zero RailKit requests.
+    //    repeat searches for the same route/date cost zero RailKit requests.
     const railkit = RailKitService();
     if (railkit.isAvailable) {
       try {
@@ -621,17 +627,26 @@ class TrainRepository {
           date: iso,
         );
         final trains = trainsFromRailkitSearch(res.data, from, to);
-        if (trains.isNotEmpty) return trains;
-        // Empty/unrecognized shape → fall through to legacy sources.
+        // An empty list is a real answer from the selected provider. Falling
+        // through to a static catalog here could show a train that RailKit did
+        // not return for this route/date, which is worse than an honest empty
+        // result.
+        return trains;
       } on RailKitException catch (e) {
-        // Quota is a real state: surface it, never silently show mock data.
-        if (e.isQuota) rethrow;
-        debugPrint('[TrainRepository] RailKit note: $e');
+        // Once Supabase is configured, RailKit errors are real application states
+        // (bad key, missing deployment, quota, or upstream outage). Do not hide
+        // them behind stale catalog rows or an unrelated provider.
+        debugPrint('[TrainRepository] RailKit search failed: $e');
+        rethrow;
       } catch (e) {
-        debugPrint('[TrainRepository] RailKit unexpected: $e');
+        debugPrint('[TrainRepository] RailKit unexpected failure: $e');
+        rethrow;
       }
     }
 
+    // Offline/local builds retain the legacy real-provider and verified-catalog
+    // paths. They are intentionally unreachable once the RailKit backend is
+    // configured, so production search cannot silently downgrade to stale data.
     try {
       final apiResults = await rapidApiService.getTrainsBetweenStations(
         from: from,
@@ -652,35 +667,40 @@ class TrainRepository {
     final toCity = _city(to.name).toLowerCase();
 
     // Direct verified catalog lookup (e.g. KYJ -> SBC: 16525/16526, BCT -> NDLS: 12951, MAS -> SBC: 12027)
-    final direct = catalog.where((t) {
-      if (!isValidIRTrainNumber(t.number)) return false;
+    final direct = catalog
+        .where((t) {
+          if (!isValidIRTrainNumber(t.number)) return false;
 
-      final matchFromCode = t.fromCode.toUpperCase() == fromCode;
-      final matchToCode = t.toCode.toUpperCase() == toCode;
-      final matchFromCity = t.fromName.toLowerCase().contains(fromCity);
-      final matchToCity = t.toName.toLowerCase().contains(toCity);
+          final matchFromCode = t.fromCode.toUpperCase() == fromCode;
+          final matchToCode = t.toCode.toUpperCase() == toCode;
+          final matchFromCity = t.fromName.toLowerCase().contains(fromCity);
+          final matchToCity = t.toName.toLowerCase().contains(toCity);
 
-      return (matchFromCode && matchToCode) ||
-          (matchFromCity && matchToCity) ||
-          (matchFromCode && matchToCity) ||
-          (matchFromCity && matchToCode);
-    }).map((t) => TrainSummary(
-          number: t.number,
-          // The catalog stores the operator's verbatim string as provenance; what
-          // a card shows is decided in one place for every source. See the note
-          // on [catalog].
-          name: resolveTrainName(t.number, t.name),
-          fromCode: from.code,
-          fromName: from.name,
-          toCode: to.code,
-          toName: to.name,
-          departure: t.departure,
-          arrival: t.arrival,
-          duration: t.duration,
-          daysLabel: t.daysLabel,
-          type: t.type,
-          arrivalDayOffset: t.arrivalDayOffset,
-        )).toList();
+          return (matchFromCode && matchToCode) ||
+              (matchFromCity && matchToCity) ||
+              (matchFromCode && matchToCity) ||
+              (matchFromCity && matchToCode);
+        })
+        .map(
+          (t) => TrainSummary(
+            number: t.number,
+            // The catalog stores the operator's verbatim string as provenance; what
+            // a card shows is decided in one place for every source. See the note
+            // on [catalog].
+            name: resolveTrainName(t.number, t.name),
+            fromCode: from.code,
+            fromName: from.name,
+            toCode: to.code,
+            toName: to.name,
+            departure: t.departure,
+            arrival: t.arrival,
+            duration: t.duration,
+            daysLabel: t.daysLabel,
+            type: t.type,
+            arrivalDayOffset: t.arrivalDayOffset,
+          ),
+        )
+        .toList();
 
     return direct;
   }
@@ -695,5 +715,6 @@ class TrainRepository {
 const trainRepository = TrainRepository();
 
 /// Riverpod provider for TrainRepository.
-final trainRepositoryProvider =
-    Provider<TrainRepository>((ref) => const TrainRepository());
+final trainRepositoryProvider = Provider<TrainRepository>(
+  (ref) => const TrainRepository(),
+);

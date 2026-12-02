@@ -1,21 +1,21 @@
 -- ===========================================================================
 -- My Train — RailKit cache + usage tracking
 --
--- RailKit free tier = 50 API requests / MONTH (100 / 10min burst), SDK-only.
--- So aggressive server-side caching is mandatory: the Edge Function checks
--- `railkit_cache` before every SDK call and only hits RailKit on miss/expiry.
+-- RailKit requests are made through its documented REST API. Server-side caching
+-- is mandatory: each Edge Function checks `railkit_cache` before every upstream
+-- call and only hits RailKit on miss/expiry.
 -- Every REAL call (cache miss) is logged so we can watch usage vs the limit.
 --
 -- Security model (same as 0001): the RAILKIT_API_KEY lives ONLY in an Edge
 -- Function secret. These tables are written exclusively by the service role
 -- (Edge Functions) — clients never read or write them directly. The Flutter
--- client only ever calls the `railkit` Edge Function.
+-- client only ever calls the small RailKit proxy Edge Functions.
 -- ===========================================================================
 
 -- ---------------------------------------------------------------------------
 -- Response cache. One row per (method + normalized params) key.
 --   method     : 'search' | 'track' | 'pnr' | 'train_info' | ...
---   cache_key  : e.g. 'search:KYJ:SBC:2026-07-20' or 'pnr:1234567890'
+--   cache_key  : e.g. 'search:KYJ:SBC:20-07-2026' or 'pnr:1234567890'
 --   response_json : the RAW RailKit response (we normalize on read).
 -- ---------------------------------------------------------------------------
 create table if not exists public.railkit_cache (

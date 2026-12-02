@@ -6,6 +6,7 @@ import {
   RailRadarError,
   ROUTE_TTL_SECONDS,
 } from "../_shared/railradar.ts";
+import { requestFingerprint } from "../_shared/security.ts";
 
 // POST { train_number: "16525" } -> { data, cached, usage }
 //
@@ -32,6 +33,7 @@ Deno.serve(async (req) => {
       method: "route_detail",
       cacheKey: `route_detail:${trainNumber}`,
       ttlSeconds: ROUTE_TTL_SECONDS,
+      requestKey: await requestFingerprint(req),
       run: () => fetchTrainRoute(trainNumber),
     });
     return json(res);

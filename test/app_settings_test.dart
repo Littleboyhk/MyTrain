@@ -73,8 +73,10 @@ void main() {
       // The whole point of the map-view setting: a first-time user gets no
       // satellite tiles until they ask for them.
       expect(s.showRouteMap, isFalse);
+      expect(s.enable3dView, isFalse);
       // Density ships tight so more trains fit per screen; opting out persists.
       expect(s.compactResults, isTrue);
+      expect(s.reduceEffects, isFalse);
     });
 
     test('stored values win over defaults', () async {
@@ -133,6 +135,20 @@ void main() {
       n.setShowRouteMap(false);
       expect(c.read(appSettingsProvider).showRouteMap, isFalse);
       expect(prefs.getBool('settings_show_route_map'), isFalse);
+
+      n.setEnable3dView(true);
+      expect(c.read(appSettingsProvider).enable3dView, isTrue);
+      expect(prefs.getBool('settings_enable_3d_view'), isTrue);
+      n.setEnable3dView(false);
+      expect(c.read(appSettingsProvider).enable3dView, isFalse);
+      expect(prefs.getBool('settings_enable_3d_view'), isFalse);
+
+      n.setReduceEffects(true);
+      expect(c.read(appSettingsProvider).reduceEffects, isTrue);
+      expect(prefs.getBool('settings_reduce_effects'), isTrue);
+      n.setReduceEffects(false);
+      expect(c.read(appSettingsProvider).reduceEffects, isFalse);
+      expect(prefs.getBool('settings_reduce_effects'), isFalse);
 
       n.setAlarmTone(AlarmTone.gentleRise);
       expect(prefs.getString('settings_alarm_tone'), 'gentleRise');

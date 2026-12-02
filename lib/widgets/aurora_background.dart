@@ -86,8 +86,11 @@ class _AuroraBackgroundState extends State<AuroraBackground>
           _c.stop();
         }
 
-        const double oHi = 0.30;
-        const double oLo = 0.20;
+        // The aurora is atmosphere, not content. Derive its strength from the
+        // theme token so the utility surfaces stay visually quieter than the
+        // original decorative treatment.
+        final double oHi = (g.blobOpacity * 0.36).clamp(0.0, 1.0);
+        final double oLo = (g.blobOpacity * 0.24).clamp(0.0, 1.0);
 
         return Stack(
           children: [
@@ -127,11 +130,7 @@ class _AuroraBackgroundState extends State<AuroraBackground>
   }
 
   /// Full-quality path: drifting orbs behind one shared blur layer.
-  Widget _animatedOrbs(
-    GlassTheme g,
-    double oHi,
-    double oLo,
-  ) {
+  Widget _animatedOrbs(GlassTheme g, double oHi, double oLo) {
     return AnimatedBuilder(
       animation: _c,
       builder: (context, _) {
@@ -159,7 +158,12 @@ class _AuroraBackgroundState extends State<AuroraBackground>
   }
 
   /// The four orbs. [t] is the drift phase; 0 parks them at their base points.
-  List<Widget> _orbs(GlassTheme g, double oHi, double oLo, {required double t}) {
+  List<Widget> _orbs(
+    GlassTheme g,
+    double oHi,
+    double oLo, {
+    required double t,
+  }) {
     return [
       _orb(
         color: GlassTheme.accentIndigo,

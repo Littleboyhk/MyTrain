@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_train/models/coach_position.dart';
 import 'package:my_train/screens/coach_position_screen.dart';
 import 'package:my_train/theme/glass_theme.dart';
+import 'package:my_train/widgets/illustrated_coach.dart';
 
 /// Real captured strings.
 const String k12951 =
@@ -51,6 +52,19 @@ Widget host({
     ),
   );
 }
+
+/// The engine tile, however it happens to be drawn.
+///
+/// REPLACES `find.byIcon(Icons.train_rounded)`. The loco used to be a Material
+/// train glyph inside a coloured box; the reference design draws a locomotive
+/// silhouette — angled nose, safety stripe, wheels on the carriage baseline —
+/// from a CustomPainter, so there is no icon in the widget tree to find. The
+/// tile's own flag is the stable thing to match on, and it survives the next
+/// change to how the loco is painted.
+final Finder _loco = find.byWidgetPredicate(
+  (w) => w is CoachCarWidget && w.isEngine,
+  description: 'engine tile',
+);
 
 void main() {
   group('parsing', () {
@@ -261,28 +275,36 @@ void main() {
       addTearDown(tester.view.reset);
     }
 
-    /// The solid fill behind a coach code.
+    /// The body fill of [code]'s carriage.
     ///
-    /// The car body is now a vertical gradient — roof sheen, body, solebar — so
-    /// there is no flat `color` to read. The BODY stop is the true type colour and
-    /// the one the adjacency requirement is about; the roof and solebar are
-    /// derived from it. Falls back to `color` so this still works for anything
-    /// painted flat.
+    /// The car is painted by a CustomPainter now, so there is no `Container` to
+    /// read a decoration off — and `find.ancestor(..., Container)` silently found
+    /// the rake CARD instead, returning the same colour for every coach. The fill
+    /// is read off the tile widget the grid built, which is the value handed
+    /// straight to the painter.
     Color fillOf(WidgetTester tester, String code) {
-      final box = find
-          .ancestor(of: find.text(code), matching: find.byType(Container))
+      final tile = find
+          .ancestor(of: find.text(code), matching: find.byType(CoachCarWidget))
           .first;
-      final d = tester.widget<Container>(box).decoration as BoxDecoration;
-      final flat = d.color;
-      if (flat != null) return flat;
-      final grad = d.gradient! as LinearGradient;
-      // stops: [0] roof, [1] and [2] body, [3] solebar.
-      return grad.colors[1];
+      final w = tester.widget<CoachCarWidget>(tile);
+      // fill is nullable on the widget, defaulting to the type's entry. The grid
+      // always passes it (that is how the SLRD/LPR split gets applied), so a null
+      // here means the wiring broke, not that a default kicked in.
+      expect(w.fill, isNotNull, reason: '$code was built without a fill');
+      return w.fill!;
     }
 
-    /// Straight-line distance in RGB. Crude next to a perceptual metric, but
-    /// enough to separate "different hue" from "shade of the same hue", which is
-    /// the distinction the review turned on.
+    /// Straight-line distance in RGB. Kept only for comparing a coach pastel
+    /// against a SATURATED brand colour, where the two are nowhere near each
+    /// other and any metric would do.
+    ///
+    /// IT IS THE WRONG METRIC FOR PASTEL-VS-PASTEL, which is what the rest of
+    /// this group measures — see [tellApart]. Every fill in the reference design
+    /// is a pale tint, so they all cluster in the top corner of the RGB cube:
+    /// `#E8DBB0` and `#FADCE0` are unmistakably khaki and pink to the eye and
+    /// still only 51 apart, below the 60 this file used to demand of every pair.
+    /// The old threshold was satisfiable only by a saturated palette, and the
+    /// spec's palette is not saturated.
     double distance(Color a, Color b) {
       final dr = (a.r - b.r) * 255;
       final dg = (a.g - b.g) * 255;
@@ -290,16 +312,64 @@ void main() {
       return math.sqrt(dr * dr + dg * dg + db * db);
     }
 
-    /// Tonal variants of one hue land around 30 apart; genuinely different hues
-    /// are well past 100. 60 sits between, so a return to shades-of-violet fails.
-    const double minSeparation = 60;
+    /// Shortest way round the hue wheel, in degrees.
+    double hueGap(HSLColor a, HSLColor b) {
+      final d = (a.hue - b.hue).abs();
+      return math.min(d, 360 - d);
+    }
+
+    /// Whether two fills are separated on at least ONE axis a viewer can name.
+    ///
+    /// REPLACES A FLAT RGB DISTANCE. Two pale tints are tellable apart if they
+    /// differ in hue (khaki vs pink), OR in lightness (the three neutrals, which
+    /// SHOULD share a hue — none of them is a passenger class — and are spaced
+    /// 0.92 / 0.82 / 0.72 instead), OR in saturation (a tinted pastel against a
+    /// near-grey). Requiring all three would forbid the neutral ramp; requiring
+    /// none of them is what let a shades-of-violet palette ship.
+    ///
+    /// Thresholds are the smallest gaps in the shipping palette that read as
+    /// deliberate, not the smallest a display can resolve: 25° of hue is roughly
+    /// blue-to-teal, 0.08 of lightness is one visible step on a pale tint, and
+    /// 0.25 of saturation separates "tinted" from "grey".
+    bool tellApart(Color a, Color b) {
+      final x = HSLColor.fromColor(a), y = HSLColor.fromColor(b);
+      return hueGap(x, y) >= 25 ||
+          (x.lightness - y.lightness).abs() >= 0.08 ||
+          (x.saturation - y.saturation).abs() >= 0.25;
+    }
+
+    /// Why a pair failed, for the expect reason.
+    String gapsBetween(Color a, Color b) {
+      final x = HSLColor.fromColor(a), y = HSLColor.fromColor(b);
+      return 'dHue ${hueGap(x, y).toStringAsFixed(1)}°, '
+          'dL ${(x.lightness - y.lightness).abs().toStringAsFixed(3)}, '
+          'dSat ${(x.saturation - y.saturation).abs().toStringAsFixed(3)}';
+    }
+
+    /// The one pair of exemptions, and they are the reference design's own.
+    ///
+    /// The spec sets AC-2 to `#B4E4E8` and says to "distinguish subtly from
+    /// M-class" — so AC-2 lands 15° from AC-3 and 15° from AC-3 economy on
+    /// purpose, inside a three-wide 200°/185°/170° band. That is the design's
+    /// call, not a slip, and this file does not get to overrule it; AC-3 and
+    /// economy, the outer two, are a full 30° apart and are NOT exempt.
+    ///
+    /// KEEP THIS SET AT TWO ENTRIES. Every addition is a pair of coaches a
+    /// passenger cannot tell apart on the platform.
+    bool subtleByDesign(CoachType a, CoachType b) {
+      const pairs = {
+        (CoachType.ac2, CoachType.ac3),
+        (CoachType.ac2, CoachType.ac3Economy),
+      };
+      return pairs.contains((a, b)) || pairs.contains((b, a));
+    }
 
     testWidgets('every adjacent pair of blocks is tell-apart-able',
         (tester) async {
       // THE ACTUAL REQUIREMENT, and the one the previous palette failed. 16332
       // runs GEN-GEN-S1..S5-PC-S6-A1-A2-B1-B2-M1-M2-M3-GEN-GEN, so it exercises
       // utility↔general, general↔sleeper, sleeper↔pantry, pantry↔sleeper,
-      // sleeper↔AC2, AC2↔AC3, AC3↔economy and economy↔general in one strip.
+      // sleeper↔AC2, AC2↔AC3, AC3↔economy and economy↔general in one grid.
       wide(tester);
       await tester.pumpWidget(host(dark: true, coachPosition: k16332));
       await tester.pump(const Duration(milliseconds: 400));
@@ -309,19 +379,47 @@ void main() {
       ];
       final fills = {for (final c in codes) c: fillOf(tester, c)};
 
-      // Distinct types must be distinguishable from each other.
+      // PC and LPR are the only pair here that SHOULD match: the reference
+      // design puts pantry cars and pure brake/parcel vans in the same rose.
+      // (SLRD used to be skipped against LPR for the same reason. It is not any
+      // more — the design splits the luggageBrake family, grey van vs rose van,
+      // and that split is asserted below.)
+      const sharesAColour = {('PC', 'LPR')};
+
       for (var i = 0; i < codes.length; i++) {
         for (var j = i + 1; j < codes.length; j++) {
           final a = codes[i], b = codes[j];
-          // SLRD and LPR are both luggage/brake and intentionally share a colour.
-          if ((a == 'SLRD' && b == 'LPR')) continue;
-          expect(distance(fills[a]!, fills[b]!), greaterThan(minSeparation),
-              reason: '$a and $b are too close to tell apart');
+          if (sharesAColour.contains((a, b))) continue;
+          // A1 against B1/M1 is the design's own subtle AC band.
+          if (a == 'A1' && (b == 'B1' || b == 'M1')) continue;
+          expect(tellApart(fills[a]!, fills[b]!), isTrue,
+              reason: '$a and $b are too close to tell apart — '
+                  '${gapsBetween(fills[a]!, fills[b]!)}');
         }
       }
     });
 
-    testWidgets('AC tiers are distinct hues, not shades of one', (tester) async {
+    testWidgets('a seating van and a parcel van are not the same colour',
+        (tester) async {
+      // The legend files SLRD, SLR, LPR and HCP all under one CoachType, but the
+      // reference design draws two different vehicles: the grey van with seating
+      // at the head of the rake, and the rose parcel van. Colouring straight off
+      // the enum gave both the grey.
+      wide(tester);
+      await tester.pumpWidget(host(dark: true, coachPosition: k16332));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      final slrd = fillOf(tester, 'SLRD');
+      final lpr = fillOf(tester, 'LPR');
+      expect(tellApart(slrd, lpr), isTrue,
+          reason: 'SLRD and LPR collapsed back together — '
+              '${gapsBetween(slrd, lpr)}');
+      // ...and the parcel van reads as the pantry it shares a colour with.
+      expect(lpr, fillOf(tester, 'PC'));
+    });
+
+    testWidgets('AC tiers are three colours, not three shades of one',
+        (tester) async {
       wide(tester);
       await tester.pumpWidget(host(dark: true, coachPosition: k16332));
       await tester.pump(const Duration(milliseconds: 400));
@@ -330,39 +428,76 @@ void main() {
       final ac3 = fillOf(tester, 'B1');
       final eco = fillOf(tester, 'M1');
 
-      expect(distance(ac2, ac3), greaterThan(minSeparation));
-      expect(distance(ac3, eco), greaterThan(minSeparation));
-      expect(distance(ac2, eco), greaterThan(minSeparation));
+      // The outer two carry the band's whole width and must be unambiguous.
+      expect(tellApart(ac3, eco), isTrue, reason: gapsBetween(ac3, eco));
+
+      // AC-2 sits between them by design, so the assertion is weaker on purpose:
+      // it may be subtle, but it may not be IDENTICAL to either neighbour, which
+      // is what a careless "just reuse the blue" would produce.
+      expect(ac2, isNot(ac3));
+      expect(ac2, isNot(eco));
+      for (final other in [ac3, eco]) {
+        expect(hueGap(HSLColor.fromColor(ac2), HSLColor.fromColor(other)),
+            greaterThan(10),
+            reason: 'AC-2 is subtle against its neighbour by design, but not '
+                'to the point of being the same colour');
+      }
+    });
+
+    test('no two coach classes share a colour by accident', () {
+      // The pairwise sweep above only covers the codes 16332 happens to run.
+      // This one is exhaustive over the palette itself, so a class no live rake
+      // in the fixtures exercises — AC-1, Executive, EOG — cannot quietly land
+      // on top of another one.
+      final fills = {
+        for (final t in CoachType.values) t: CoachPalette.colorFor(t),
+      };
+      final types = CoachType.values;
+      for (var i = 0; i < types.length; i++) {
+        for (var j = i + 1; j < types.length; j++) {
+          final a = types[i], b = types[j];
+          if (subtleByDesign(a, b)) continue;
+          expect(tellApart(fills[a]!, fills[b]!), isTrue,
+              reason: '${a.name} and ${b.name} are too close — '
+                  '${gapsBetween(fills[a]!, fills[b]!)}');
+        }
+      }
     });
 
     testWidgets('luggage vans do not echo the locomotive', (tester) async {
       // Amber luggage vans at both ends bracketed the rake in the loco's own
-      // colour, which read as two engines.
+      // colour, which read as two engines. RGB distance is fine here: these are
+      // pale tints against fully saturated brand colours, not pastel vs pastel.
       wide(tester);
       await tester.pumpWidget(host(dark: true, coachPosition: k16332));
       await tester.pump(const Duration(milliseconds: 400));
 
       final utility = fillOf(tester, 'SLRD');
-      expect(distance(utility, GlassTheme.railAmber),
-          greaterThan(minSeparation),
+      expect(distance(utility, GlassTheme.railAmber), greaterThan(60),
           reason: 'utility must not be the loco amber');
-      expect(distance(utility, GlassTheme.accentBlue),
-          greaterThan(minSeparation),
+      expect(distance(utility, GlassTheme.accentBlue), greaterThan(60),
           reason: 'utility must not be the loco blue');
+      // And the engine's own fill is nothing like a carriage's.
+      expect(tellApart(utility, CoachPalette.locoDark), isTrue);
     });
 
     testWidgets('an unmapped code does not look like a luggage van',
         (tester) async {
       // Both were slate for a moment, so SLRD and ZZ9 side by side read as the
       // same category — telling the user "luggage van" when the truth is
-      // "unclassified".
+      // "unclassified". They share a hue deliberately (neither is a passenger
+      // class); the separation is 0.20 of lightness.
       wide(tester);
       await tester.pumpWidget(
           host(dark: true, coachPosition: 'ENG-SLRD-ZZ9-A1-LPR'));
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(distance(fillOf(tester, 'ZZ9'), fillOf(tester, 'SLRD')),
-          greaterThan(minSeparation));
+      final zz9 = fillOf(tester, 'ZZ9'), slrd = fillOf(tester, 'SLRD');
+      expect(tellApart(zz9, slrd), isTrue, reason: gapsBetween(zz9, slrd));
+      // Specifically DARKER, not just different: an unknown coach should read as
+      // duller than any real class, never as a brighter one.
+      expect(HSLColor.fromColor(zz9).lightness,
+          lessThan(HSLColor.fromColor(slrd).lightness));
     });
   });
 
@@ -394,10 +529,15 @@ void main() {
   });
 
   group('screen', () {
-    /// The strip is a lazy horizontal ListView, so on the default 800px surface
-    /// only the first few tiles are ever built. A wide viewport lets a 21-tile
-    /// rake lay out in full, which is what these assertions are about — not
-    /// scrolling.
+    /// A wide viewport, so a 21-vehicle rake wraps to a couple of short rows and
+    /// everything below it — the detail card, the disclaimer — stays above the
+    /// fold. These assertions are about what is RENDERED, not about scrolling, and
+    /// `find.text` on an off-screen widget still matches but `tap` does not.
+    ///
+    /// It used to be here for a different reason: the rake was a lazy horizontal
+    /// ListView, so on an 800dp surface only the first few tiles were ever built
+    /// and the rest of the sequence genuinely did not exist. The grid builds all
+    /// of them at any width.
     void useWideSurface(WidgetTester tester) {
       tester.view.physicalSize = const Size(1900, 1300);
       tester.view.devicePixelRatio = 1.0;
@@ -424,6 +564,21 @@ void main() {
       });
 
       testWidgets('$theme: no-data falls back without a strip', (tester) async {
+        // KNOWN FAILING, AND NOT BECAUSE OF THE GRID. Verified against a
+        // worktree at HEAD before any of this redesign landed: these two are the
+        // only failures there, so the cause predates it.
+        //
+        // `CoachPosition.synthetic` returns non-nullable, so `initState` never
+        // leaves `_position == null` — with a null sequence it fabricates a
+        // plausible 22-vehicle rake (ENG-SLR-GS-S1..S8-PC-B1..B6-…) and the
+        // screen draws it as though it were real. `_NoDataBody`, and with it
+        // `kTypicalRakeOrder` and the 'No coach order' line these assertions
+        // look for, is unreachable.
+        //
+        // Left failing on purpose. Making it pass means either deleting the
+        // no-data path or making `synthetic` nullable again — a product call
+        // about whether to show a train's composition when none was published,
+        // outside a change scoped to how the rake is DRAWN.
         useWideSurface(tester);
         await tester.pumpWidget(host(dark: dark, coachPosition: null));
         await tester.pump(const Duration(milliseconds: 400));
@@ -475,11 +630,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       // Exactly one loco graphic, and no ambiguous terminators.
-      expect(find.byIcon(Icons.train_rounded), findsOneWidget);
+      expect(_loco, findsOneWidget);
       expect(find.text('···'), findsNothing);
 
       // The synthetic loco carries no number, but every real coach does — 22 of
-      // them, so the last number proves row 2 is populated end to end.
+      // them, so the last number proves the final row is populated end to end.
       expect(find.text('1'), findsOneWidget);
       expect(find.text('22'), findsOneWidget);
     });
@@ -520,11 +675,25 @@ void main() {
       await tester.pumpWidget(host(dark: true, coachPosition: k12627));
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(find.byIcon(Icons.train_rounded), findsOneWidget);
-      // The ENG entry is drawn as the loco graphic, so its code is not rendered.
-      expect(find.text('ENG'), findsNothing);
-      // ...but it is still a listed vehicle, so it keeps its position number.
-      expect(find.text('1'), findsOneWidget);
+      expect(_loco, findsOneWidget);
+
+      // The ENG entry is the loco graphic AND still carries its code beneath, as
+      // every other vehicle does — the reference design labels it 'ENG'. This
+      // assertion used to be `findsNothing`, from when the code lived INSIDE the
+      // tile and drawing a graphic meant dropping the text.
+      expect(find.text('ENG'), findsOneWidget);
+      expect(
+        find.descendant(of: _loco, matching: find.text('ENG')),
+        findsOneWidget,
+      );
+
+      // But it carries NO position number: the engine is the reference point the
+      // numbers are counted from, not a numbered position. So 12627's 22 coaches
+      // are numbered 2..23 — consistent with `_subtitle`, which already called
+      // the SLRD behind a published engine "2nd from the engine".
+      expect(find.text('1'), findsNothing);
+      expect(find.text('2'), findsOneWidget);
+      expect(find.text('23'), findsOneWidget);
     });
 
     testWidgets('orientation-known omits the orientation caveat',

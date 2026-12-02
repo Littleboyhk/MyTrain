@@ -17,7 +17,11 @@ import '../theme/glass_theme.dart';
 /// (Flutter has no `backdrop-filter: saturate()`, so we compose it).
 ImageFilter liquidGlassFilter({double blur = 20, double saturation = 1.7}) {
   return ImageFilter.compose(
-    outer: ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: TileMode.clamp),
+    outer: ImageFilter.blur(
+      sigmaX: blur,
+      sigmaY: blur,
+      tileMode: TileMode.clamp,
+    ),
     inner: ColorFilter.matrix(_saturationMatrix(saturation)),
   );
 }
@@ -27,15 +31,31 @@ List<double> _saturationMatrix(double s) {
   const rw = 0.2126, gw = 0.7152, bw = 0.0722;
   final r = (1 - s) * rw, g = (1 - s) * gw, b = (1 - s) * bw;
   return <double>[
-    r + s, g, b, 0, 0,
-    r, g + s, b, 0, 0,
-    r, g, b + s, 0, 0,
-    0, 0, 0, 1, 0,
+    r + s,
+    g,
+    b,
+    0,
+    0,
+    r,
+    g + s,
+    b,
+    0,
+    0,
+    r,
+    g,
+    b + s,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
   ];
 }
 
 /// Saturation is dialled DOWN in dark mode so glass doesn't bloom blue/purple.
-double glassSaturation(bool dark) => dark ? 1.15 : 1.7;
+double glassSaturation(bool dark) => dark ? 1.05 : 1.42;
 
 /// Base tints for the translucent fill (see the dark-mode tuning table).
 const Color kGlassTintDark = Color(0xFF20202A);
@@ -76,7 +96,10 @@ LinearGradient glassFillGradient(
   return LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [tint.withValues(alpha: hi), tint.withValues(alpha: lo)],
+    colors: [
+      tint.withValues(alpha: hi),
+      tint.withValues(alpha: lo),
+    ],
   );
 }
 

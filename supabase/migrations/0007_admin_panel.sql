@@ -30,8 +30,7 @@ as $$
   select exists (
     select 1 from public.admin_users
     where user_id = auth.uid()
-  ) or (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
-    or (coalesce((auth.jwt() -> 'user_metadata' ->> 'role'), '') = 'admin');
+  ) or (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
 $$;
 
 comment on function public.is_admin() is

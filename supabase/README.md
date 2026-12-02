@@ -18,6 +18,9 @@ dashboard and use the new one below. Never put it in the client or git.
 ```bash
 supabase db push          # applies supabase/migrations/0001_init.sql
 ```
+This applies all migrations, including `0010_security_hardening.sql`. Do not
+deploy the Edge Functions before the database migration: the public write paths
+fail closed until their rate-limit and route-validation tables are available.
 
 ## 2. Set Edge Function secrets (server-side only)
 ```bash
@@ -26,6 +29,8 @@ supabase secrets set RAPIDAPI_HOST=irctc1.p.rapidapi.com
 supabase secrets set POSITION_HASH_SALT=<any_long_random_string>
 # SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are injected automatically.
 ```
+The service-role key is used only by scheduled internal functions. It must never
+be placed in Flutter, `.env`, or a client request.
 > Confirm the real endpoint path + JSON field names of your RapidAPI provider
 > and adjust `functions/_shared/rapidapi.ts` (`normalize()` / the URL) to match.
 
@@ -88,13 +93,15 @@ and historical delay stats persist.
 
 # RailKit integration (real train data)
 
-RailKit is a **Node.js SDK** (`npm install railkit`). This app is Flutter, so it
-can't call the SDK directly — it calls the **`railkit` Edge Function** (Deno),
-which imports `npm:railkit` and holds the key. Same rule as everything else:
-**the client talks only to Supabase; the key never ships to the device.**
+RailKit exposes a documented REST API. This Flutter app calls it only through
+Supabase Edge Functions, where the `RAILKIT_API_KEY` secret stays server-side:
+the device never receives the provider key.
 
-Free tier = **50 requests / month** (100 / 10 min burst), SDK-only. So every
-call is **cache-first** in Supabase; only a true cache miss spends a request.
+The shared client is `supabase/functions/_shared/railkit.ts`; it uses
+`https://api.railkit.in`, the `x-api-key` header, and the current `/api/v1/...`
+routes. The app's main functions are `search-trains`, `train-info`,
+`track-train`, `pnr-status`, `train-history`, `live-at-station`,
+`seat-availability`, `fare-lookup`, and `cancel-list`.
 
 ## 1. Schema
 ```bash
@@ -105,64 +112,63 @@ Adds `railkit_cache`, `railkit_usage` (monthly counter), `railkit_api_log`
 
 ## 2. Set the key as a secret (server-side only)
 ```bash
-supabase secrets set RAILKIT_API_KEY=<your_free_tier_key>
+supabase secrets set RAILKIT_API_KEY=<your_railkit_key>
+supabase secrets set RAILKIT_MONTHLY_LIMIT=<server_budget>
 ```
 
-## 3. Deploy the function
+## 3. Deploy the proxy functions
 ```bash
-supabase functions deploy railkit
+supabase functions deploy search-trains
+supabase functions deploy train-info
+supabase functions deploy track-train
+supabase functions deploy pnr-status
+supabase functions deploy train-history
+supabase functions deploy live-at-station
+supabase functions deploy seat-availability
+supabase functions deploy fare-lookup
+supabase functions deploy cancel-list
 ```
-> First deploy validates that `npm:railkit@3.3.0` loads on Deno. If it errors on
-> a Node built-in, the fallback is a tiny Node serverless proxy that imports the
-> same package — the cache/usage tables and the Flutter client stay unchanged.
 
-## 4. Point the app at Supabase (as in step 5 above)
-When `SUPABASE_URL` / `SUPABASE_ANON_KEY` are set, the app prefers RailKit and
-falls back to the existing RapidAPI/catalog path. Without them it stays on mock
-data. A RailKit **429 (quota) never falls back to mock** — the UI shows a
-"check back later" state.
+## 4. Point the app at Supabase
+With `SUPABASE_URL` / `SUPABASE_ANON_KEY` set, train search treats RailKit as
+authoritative: a valid empty result stays empty and provider errors are surfaced
+instead of silently showing stale catalog rows. Without these defines, local
+development retains the legacy RapidAPI/catalog path.
 
 ## Caching (server-side, per method)
-| Method (action) | TTL | Why |
-|---|---|---|
-| `search` (searchTrainBetweenStations) | 8 h | schedules barely change |
-| `train_info` (getTrainInfo) | 24 h | static route/schedule |
-| `pnr` (checkPNRStatus) | 12 min | changes slowly |
-| `track` (trackTrain) | 4 min | genuinely live |
+Every RailKit proxy uses `cachedCall`. Only a true cache miss spends an upstream
+request, and each response includes `cached` plus `usage:{count,limit,warn}`.
 
-The function hard-stops at 50/month: it serves stale cache if present, else
-returns `429 quota_exceeded`. It also returns `usage:{count,limit,warn}` on
-every response (`warn:true` at 45).
+| Method | TTL | Cache key includes |
+|---|---:|---|
+| `search` | 1 h | origin, destination, optional journey date |
+| `train_info` | 12 h | train number |
+| `track` | 20 s | train number, journey date |
+| `pnr` | 2 min | PNR |
+| `train_history` | 6 h | train number, journey date |
+| `live_at_station` | 1 min | station, hours |
+| `availability` | 2 min | train, route, date, class, quota |
+| `fare` | 4 h | train, route, date, class, quota |
+| `cancel_list` | 10 min | current list |
 
-## Careful testing (each real call costs quota — only ~50/month!)
-Do **not** loop or retry. Test 2–3 routes + 1 PNR, then stop.
+The self-imposed monthly guard serves stale cache when possible and otherwise
+returns `429 quota_exceeded`; it does not fabricate a response.
+
+## Careful testing
+Real requests spend provider quota. Test one route first, inspect the response,
+and avoid loops or automatic retries.
 ```bash
-# Search: Kayankulam -> Bangalore (expect real numbers like 16525/16526)
-curl -s -X POST "https://<PROJECT_REF>.functions.supabase.co/railkit" \
-  -H "Authorization: Bearer <ANON_KEY>" -H "Content-Type: application/json" \
-  -d '{"action":"search","from":"KYJ","to":"SBC"}'
-
-# PNR (use a real/sample 10-digit PNR)
-curl -s -X POST "https://<PROJECT_REF>.functions.supabase.co/railkit" \
-  -H "Authorization: Bearer <ANON_KEY>" -H "Content-Type: application/json" \
-  -d '{"action":"pnr","pnr":"1234567890"}'
+curl -s -X POST "https://<PROJECT_REF>.functions.supabase.co/search-trains" \
+  -H "Authorization: Bearer <ANON_KEY>" \
+  -H "Content-Type: application/json" \
+  -d '{"from":"KYJ","to":"SBC","date":"2026-10-24"}'
 ```
-Inspect the RAW response (no debug logging needed — it's cached):
+Inspect the cached raw data and usage without making another RailKit request:
 ```sql
-select cache_key, response_json from public.railkit_cache order by cached_at desc;
-```
-Then tighten the field mappings in `lib/data/railkit_mappers.dart` to match the
-real shape (the keys there are best-effort until confirmed).
+select cache_key, response_json
+from public.railkit_cache
+order by cached_at desc;
 
-## Monitor usage vs the 50/month limit
-```sql
-select * from public.railkit_usage order by month desc;                    -- counter
-select month, count(*) from public.railkit_api_log group by month;         -- from log
-select * from public.railkit_api_log order by called_at desc limit 20;     -- recent calls
+select * from public.railkit_usage order by month desc;
+select * from public.railkit_api_log order by called_at desc limit 20;
 ```
-
-## Note on live tracking & quota
-`track` has only a 4-min cache, so continuous live tracking would burn the free
-tier fast. Prefer the existing RapidAPI + crowd layer for continuous tracking
-and use RailKit `track` for a manual "refresh" only. Consider Pro tier
-(₹49/month, 5000 req) before any real user traffic.

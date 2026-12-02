@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -79,7 +78,11 @@ class RailKitUsage {
   final int count;
   final int limit;
   final bool warn;
-  const RailKitUsage({required this.count, required this.limit, required this.warn});
+  const RailKitUsage({
+    required this.count,
+    required this.limit,
+    required this.warn,
+  });
 
   /// Fallback limit for when the server sent no usage block.
   ///
@@ -90,10 +93,10 @@ class RailKitUsage {
   static const int defaultLimit = 10000;
 
   factory RailKitUsage.fromMap(Map<String, dynamic>? m) => RailKitUsage(
-        count: (m?['count'] as num?)?.toInt() ?? 0,
-        limit: (m?['limit'] as num?)?.toInt() ?? defaultLimit,
-        warn: m?['warn'] == true,
-      );
+    count: (m?['count'] as num?)?.toInt() ?? 0,
+    limit: (m?['limit'] as num?)?.toInt() ?? defaultLimit,
+    warn: m?['warn'] == true,
+  );
 
   int get remaining => (limit - count).clamp(0, limit);
 }
@@ -122,8 +125,8 @@ class RailKitResponse {
   bool get isScheduleOnly => source == 'schedule';
 }
 
-/// Client gateway to RailKit. Can talk directly to RailKit REST API using
-/// RAILKIT_API_KEY, or through Supabase Edge Functions.
+/// Client gateway to RailKit through Supabase Edge Functions.
+/// The `RAILKIT_API_KEY` is never compiled into or sent from the Flutter app.
 class RailKitService {
   const RailKitService();
 
@@ -186,8 +189,7 @@ class RailKitService {
     if (details is Map) {
       upstreamCode = details['code']?.toString();
       // our functions use `error`; the Supabase gateway uses `message`
-      upstreamMessage =
-          (details['error'] ?? details['message'])?.toString();
+      upstreamMessage = (details['error'] ?? details['message'])?.toString();
     } else if (details != null) {
       upstreamMessage = details.toString();
     }
@@ -202,12 +204,12 @@ class RailKitService {
       'upstream_unavailable' => RailKitErrorCode.upstreamUnavailable,
       'NOT_FOUND' => RailKitErrorCode.functionNotDeployed,
       _ => switch (status) {
-          404 => RailKitErrorCode.functionNotDeployed,
-          // Status-only fallback for a body we could not read a code out of.
-          // 502/503/504 all mean the far end did not answer properly.
-          502 || 503 || 504 => RailKitErrorCode.upstreamUnavailable,
-          _ => RailKitErrorCode.unknown,
-        },
+        404 => RailKitErrorCode.functionNotDeployed,
+        // Status-only fallback for a body we could not read a code out of.
+        // 502/503/504 all mean the far end did not answer properly.
+        502 || 503 || 504 => RailKitErrorCode.upstreamUnavailable,
+        _ => RailKitErrorCode.unknown,
+      },
     };
 
     final detail = [
@@ -232,12 +234,7 @@ class RailKitService {
     required String from,
     required String to,
     String? date,
-  }) =>
-      _invoke('search-trains', {
-        'from': from,
-        'to': to,
-        'date': ?date,
-      });
+  }) => _invoke('search-trains', {'from': from, 'to': to, 'date': ?date});
 
   /// Live running status. `date` = 'YYYY-MM-DD'.
   ///
@@ -254,11 +251,7 @@ class RailKitService {
   Future<RailKitResponse> trackTrain({
     required String trainNumber,
     required String date,
-  }) =>
-      _invoke('track-train', {
-        'train_number': trainNumber,
-        'date': date,
-      });
+  }) => _invoke('track-train', {'train_number': trainNumber, 'date': date});
 
   /// 10-digit PNR status.
   Future<RailKitResponse> checkPnr(String pnr) =>
@@ -276,63 +269,55 @@ class RailKitService {
     required String date,
     String classCode = 'SL',
     String quota = 'GN',
-  }) =>
-      _invoke('seat-availability', {
-        'train_number': trainNumber,
-        'from': from,
-        'to': to,
-        'date': date,
-        'class_code': classCode,
-        'quota': quota,
-      });
+  }) => _invoke('seat-availability', {
+    'train_number': trainNumber,
+    'from': from,
+    'to': to,
+    'date': date,
+    'class_code': classCode,
+    'quota': quota,
+  });
 
   /// Live station board (arrivals/departures at a station).
   Future<RailKitResponse> liveAtStation({
     required String stationCode,
     int? hours,
-  }) =>
-      _invoke('live-at-station', {
-        'station_code': stationCode,
-        if (hours != null) 'hours': hours,
-      });
+  }) => _invoke('live-at-station', {
+    'station_code': stationCode,
+    'hours': ?hours,
+  });
 
-  /// Fare lookup for a train between two stations.
+  /// Fare lookup for a train between two stations. `date` = 'YYYY-MM-DD'.
   Future<RailKitResponse> fareLookup({
     required String trainNumber,
     required String from,
     required String to,
-    String? date,
+    required String date,
     String classCode = '3A',
     String quota = 'GN',
-  }) =>
-      _invoke('fare-lookup', {
-        'train_number': trainNumber,
-        'from': from,
-        'to': to,
-        if (date != null) 'date': date,
-        'class_code': classCode,
-        'quota': quota,
-      });
+  }) => _invoke('fare-lookup', {
+    'train_number': trainNumber,
+    'from': from,
+    'to': to,
+    'date': date,
+    'class_code': classCode,
+    'quota': quota,
+  });
 
   /// Train historical punctuality for a given date.
   Future<RailKitResponse> trainHistory({
     required String trainNumber,
     required String date,
-  }) =>
-      _invoke('train-history', {
-        'train_number': trainNumber,
-        'date': date,
-      });
+  }) => _invoke('train-history', {'train_number': trainNumber, 'date': date});
 
-  /// List of cancelled trains for a date.
-  Future<RailKitResponse> cancelList({String? date}) =>
-      _invoke('cancel-list', {
-        if (date != null) 'date': date,
-      });
+  /// List of fully and partially cancelled trains for the current service day.
+  /// RailKit's current endpoint does not accept a date parameter.
+  Future<RailKitResponse> cancelList() => _invoke('cancel-list', {});
 }
 
-final railKitServiceProvider =
-    Provider<RailKitService>((ref) => const RailKitService());
+final railKitServiceProvider = Provider<RailKitService>(
+  (ref) => const RailKitService(),
+);
 
 /// Test-only hook onto the error mapping, so the diagnostic quality of failure
 /// messages can be asserted without a live backend.
@@ -340,5 +325,4 @@ final railKitServiceProvider =
 RailKitException mapFunctionExceptionForTest(
   String function,
   FunctionException e,
-) =>
-    const RailKitService()._mapFunctionException(function, e);
+) => const RailKitService()._mapFunctionException(function, e);

@@ -306,9 +306,12 @@ class _CoachReportSheetState extends ConsumerState<_CoachReportSheet> {
         style: AppText.overline.copyWith(color: g.textMuted, fontSize: 10),
       );
 
-  /// The same numbered coach selector the strip uses: position number above, code
-  /// below. Reusing that vocabulary matters — a user who just tapped coach 7 on
-  /// the strip should recognise 7 here.
+  /// The same numbered coach selector the grid uses: position number above, code
+  /// below. Reusing that vocabulary matters — a user who just tapped coach 7 in
+  /// the grid should recognise 7 here.
+  ///
+  /// Still a horizontal ListView, deliberately: this is a picker inside a bottom
+  /// sheet, not the rake diagram, and it has no room to wrap.
   Widget _coachSelector(GlassTheme g) {
     final coaches = _selectable;
     if (coaches.isEmpty) {

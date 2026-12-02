@@ -11,6 +11,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { admin } from "../_shared/supabaseAdmin.ts";
 import { loadRoute } from "../_shared/chat_route.ts";
 import { scheduledArrivalEpochMs } from "../_shared/journey_match.ts";
+import { allowRateLimit, requestFingerprint } from "../_shared/security.ts";
 
 /** Hours after scheduled arrival that the room and its messages are deleted. */
 const RETENTION_HOURS = 3;
@@ -36,6 +37,15 @@ Deno.serve(async (req) => {
     if (!jwt) return json({ error: "authentication required", code: "auth_required" }, 401);
 
     const db = admin();
+    if (!await allowRateLimit(
+      db,
+      "chat-join",
+      await requestFingerprint(req),
+      10,
+      60,
+    )) {
+      return json({ error: "too many chat requests", code: "rate_limited" }, 429);
+    }
 
     // Identify the caller from their JWT. The anon key is also a valid JWT, so
     // we must confirm this token belongs to an actual user.
@@ -48,6 +58,18 @@ Deno.serve(async (req) => {
           "so journey chat is unavailable.",
         code: "auth_required",
       }, 401);
+    }
+
+    const { data: ageState } = await db
+      .from("chat_users")
+      .select("is_adult")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (ageState?.is_adult !== true) {
+      return json({
+        error: "adult age attestation required",
+        code: "age_attestation_required",
+      }, 403);
     }
 
     const body = await req.json().catch(() => ({}));

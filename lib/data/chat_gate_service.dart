@@ -34,6 +34,9 @@ enum ChatGateErrorCode {
   /// Operator closed this room.
   locked,
 
+  /// Server-side adult attestation has not been recorded.
+  ageAttestationRequired,
+
   /// Route geometry unavailable, so no verification is possible.
   routeUnavailable,
 
@@ -68,12 +71,12 @@ class ChatGateSample {
   });
 
   Map<String, dynamic> toJson() => {
-        'lat': lat,
-        'lng': lng,
-        'accuracy': accuracyM,
-        'speed_kmh': speedKmh,
-        'ts': takenAt.millisecondsSinceEpoch,
-      };
+    'lat': lat,
+    'lng': lng,
+    'accuracy': accuracyM,
+    'speed_kmh': speedKmh,
+    'ts': takenAt.millisecondsSinceEpoch,
+  };
 }
 
 /// Server-side verification progress. Note what is absent: no chainage, no
@@ -97,13 +100,13 @@ class ChatVerification {
   });
 
   factory ChatVerification.fromMap(Map<String, dynamic>? m) => ChatVerification(
-        status: m?['status']?.toString() ?? 'pending',
-        sustainedSeconds: (m?['sustained_seconds'] as num?)?.toInt() ?? 0,
-        requiredSeconds: (m?['required_seconds'] as num?)?.toInt() ?? 300,
-        progressKm: (m?['progress_km'] as num?)?.toDouble() ?? 0,
-        acceptedSamples: (m?['accepted_samples'] as num?)?.toInt() ?? 0,
-        reason: m?['reason']?.toString() ?? 'collecting_samples',
-      );
+    status: m?['status']?.toString() ?? 'pending',
+    sustainedSeconds: (m?['sustained_seconds'] as num?)?.toInt() ?? 0,
+    requiredSeconds: (m?['required_seconds'] as num?)?.toInt() ?? 300,
+    progressKm: (m?['progress_km'] as num?)?.toDouble() ?? 0,
+    acceptedSamples: (m?['accepted_samples'] as num?)?.toInt() ?? 0,
+    reason: m?['reason']?.toString() ?? 'collecting_samples',
+  );
 
   bool get isVerified => status == 'verified';
   bool get isRejected => status == 'rejected';
@@ -134,15 +137,15 @@ class ChatMembership {
   });
 
   factory ChatMembership.fromMap(Map<String, dynamic> m) => ChatMembership(
-        displayId: m['display_id']?.toString() ?? '',
-        nickname: m['nickname']?.toString(),
-        verificationStatus: m['verification_status']?.toString() ?? 'pending',
-        canRead: m['can_read'] == true,
-        canPost: m['can_post'] == true,
-        mutedUntil: m['muted_until'] == null
-            ? null
-            : DateTime.tryParse(m['muted_until'].toString()),
-      );
+    displayId: m['display_id']?.toString() ?? '',
+    nickname: m['nickname']?.toString(),
+    verificationStatus: m['verification_status']?.toString() ?? 'pending',
+    canRead: m['can_read'] == true,
+    canPost: m['can_post'] == true,
+    mutedUntil: m['muted_until'] == null
+        ? null
+        : DateTime.tryParse(m['muted_until'].toString()),
+  );
 }
 
 class ChatRoomInfo {
@@ -161,14 +164,14 @@ class ChatRoomInfo {
   });
 
   factory ChatRoomInfo.fromMap(Map<String, dynamic> m) => ChatRoomInfo(
-        id: m['id']?.toString() ?? '',
-        trainNumber: m['train_number']?.toString() ?? '',
-        journeyDate: m['journey_date']?.toString() ?? '',
-        trainName: m['train_name']?.toString(),
-        expiresAt: m['expires_at'] == null
-            ? null
-            : DateTime.tryParse(m['expires_at'].toString()),
-      );
+    id: m['id']?.toString() ?? '',
+    trainNumber: m['train_number']?.toString() ?? '',
+    journeyDate: m['journey_date']?.toString() ?? '',
+    trainName: m['train_name']?.toString(),
+    expiresAt: m['expires_at'] == null
+        ? null
+        : DateTime.tryParse(m['expires_at'].toString()),
+  );
 }
 
 class ChatJoinResult {
@@ -277,10 +280,7 @@ class ChatGateService {
         'Unexpected $fn response',
       );
     } on TimeoutException {
-      throw ChatGateException(
-        ChatGateErrorCode.unknown,
-        '$fn timed out',
-      );
+      throw ChatGateException(ChatGateErrorCode.unknown, '$fn timed out');
     } on FunctionException catch (e) {
       throw _mapFunctionException(fn, e);
     }
@@ -298,23 +298,26 @@ class ChatGateService {
     }
 
     final mapped = switch (code) {
-      'auth_required' || 'UNAUTHORIZED_INVALID_JWT_FORMAT' =>
-        ChatGateErrorCode.authRequired,
+      'auth_required' ||
+      'UNAUTHORIZED_INVALID_JWT_FORMAT' => ChatGateErrorCode.authRequired,
       'not_joined' => ChatGateErrorCode.notJoined,
       'expired' => ChatGateErrorCode.expired,
       'locked' => ChatGateErrorCode.locked,
+      'age_attestation_required' => ChatGateErrorCode.ageAttestationRequired,
       'route_unavailable' => ChatGateErrorCode.routeUnavailable,
       'validation' => ChatGateErrorCode.validation,
       'NOT_FOUND' => ChatGateErrorCode.functionNotDeployed,
       _ => switch (e.status) {
-          401 => ChatGateErrorCode.authRequired,
-          404 => ChatGateErrorCode.functionNotDeployed,
-          410 => ChatGateErrorCode.expired,
-          _ => ChatGateErrorCode.unknown,
-        },
+        401 => ChatGateErrorCode.authRequired,
+        404 => ChatGateErrorCode.functionNotDeployed,
+        410 => ChatGateErrorCode.expired,
+        _ => ChatGateErrorCode.unknown,
+      },
     };
 
-    debugPrint('[ChatGate] $fn HTTP ${e.status} ${code ?? ''} ${message ?? ''}');
+    debugPrint(
+      '[ChatGate] $fn HTTP ${e.status} ${code ?? ''} ${message ?? ''}',
+    );
     return ChatGateException(
       mapped,
       message ?? 'Chat is unavailable right now.',
@@ -322,5 +325,6 @@ class ChatGateService {
   }
 }
 
-final chatGateServiceProvider =
-    Provider<ChatGateService>((ref) => const ChatGateService());
+final chatGateServiceProvider = Provider<ChatGateService>(
+  (ref) => const ChatGateService(),
+);

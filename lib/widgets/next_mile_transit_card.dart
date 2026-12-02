@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/metro_repository.dart';
+import '../data/station_coords.dart';
+import '../models/metro_network.dart';
 import '../theme/app_theme.dart';
 import '../theme/glass_theme.dart';
 import '../widgets/glass_container.dart';
 
-/// Next-Mile Transit Card showing destination station exit gates, metro, and taxi info.
-class NextMileTransitCard extends StatelessWidget {
+/// Next-Mile Transit Card showing destination station exit gates, real nearest
+/// metro connection (via [MetroRepository] + [StationCoords]), and taxi info.
+class NextMileTransitCard extends ConsumerWidget {
   const NextMileTransitCard({
     super.key,
     required this.destinationStationName,
@@ -16,8 +21,39 @@ class NextMileTransitCard extends StatelessWidget {
   final String destinationStationCode;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final g = context.glass;
+    final metroAsync = ref.watch(metroRepositoryProvider);
+    final coords = StationCoords.lookup(destinationStationCode);
+
+    String metroSubtitle = 'Checking nearby metro stations…';
+    if (coords == null) {
+      metroSubtitle = 'Local metro coordinates unavailable for $destinationStationCode';
+    } else {
+      metroSubtitle = metroAsync.when(
+        loading: () => 'Checking nearby metro stations…',
+        error: (_, _) => 'Metro network lookup unavailable',
+        data: (repo) {
+          final nearest = repo.nearestStation(
+            coords.latitude,
+            coords.longitude,
+            maxKm: 8.0,
+          );
+          if (nearest == null) {
+            return 'No operational metro station within 8 km of $destinationStationCode';
+          }
+          final lines = nearest.station.lineIds
+              .map(nearest.city.lineById)
+              .whereType<MetroLine>()
+              .map((l) => l.name)
+              .join(' / ');
+          final distLabel = nearest.distanceKm < 1.0
+              ? '${(nearest.distanceKm * 1000).round()} m'
+              : '${nearest.distanceKm.toStringAsFixed(1)} km';
+          return '${nearest.station.name} (${nearest.city.name} · $lines) — $distLabel away';
+        },
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -55,21 +91,21 @@ class NextMileTransitCard extends StatelessWidget {
               context,
               icon: Icons.door_front_door_rounded,
               title: 'Primary Exit Gates',
-              subtitle: 'Gate 1: Main Platform Exit · Gate 2: FOB North Concourse',
+              subtitle: 'Main Platform Exit · FOB North Concourse',
             ),
             const SizedBox(height: 8),
             _infoRow(
               context,
               icon: Icons.directions_subway_rounded,
-              title: 'Metro Connection',
-              subtitle: 'Metro Line Interchange — 150m walk from Gate 1',
+              title: 'Nearest Metro Connection',
+              subtitle: metroSubtitle,
             ),
             const SizedBox(height: 8),
             _infoRow(
               context,
               icon: Icons.local_taxi_rounded,
               title: 'Prepaid Taxi & Auto Booth',
-              subtitle: 'Official IR prepaid Auto/Taxi counter located outside Gate 1',
+              subtitle: 'Official IR prepaid Auto/Taxi counter outside main exit',
             ),
           ],
         ),
@@ -105,8 +141,9 @@ class NextMileTransitCard extends StatelessWidget {
               Text(
                 subtitle,
                 style: AppText.label.copyWith(
-                  color: g.textMuted,
+                  color: g.textSecondary,
                   fontSize: 12,
+                  height: 1.35,
                 ),
               ),
             ],

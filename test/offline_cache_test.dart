@@ -41,14 +41,15 @@ Station station(
 }
 
 Journey journey() => Journey(
-      trainNumber: '16332',
-      trainName: 'Test Express',
-      stations: [
-        station('AAA', 0, at: const GeoPoint(10.0, 76.0), platform: '1'),
-        station('BBB', 25.5, at: const GeoPoint(10.2, 76.1), passThrough: true),
-        station('CCC', 60.25, at: const GeoPoint(10.4, 76.2), haltMinutes: 2),
-      ],
-    );
+  trainNumber: '16332',
+  trainName: 'Test Express',
+  coachPosition: 'ENG-SLR-S1-S2-B1-A1',
+  stations: [
+    station('AAA', 0, at: const GeoPoint(10.0, 76.0), platform: '1'),
+    station('BBB', 25.5, at: const GeoPoint(10.2, 76.1), passThrough: true),
+    station('CCC', 60.25, at: const GeoPoint(10.4, 76.2), haltMinutes: 2),
+  ],
+);
 
 Future<SharedPreferences> prefsWith([
   Map<String, Object> initial = const {},
@@ -76,6 +77,7 @@ void main() {
       expect(restored!.trainNumber, '16332');
       expect(restored.trainName, 'Test Express');
       expect(restored.journeyDate, '2026-07-29');
+      expect(restored.coachPosition, 'ENG-SLR-S1-S2-B1-A1');
       expect(restored.stations.length, 3);
 
       // Distance and geometry are the two fields map-matching cannot work
@@ -93,8 +95,10 @@ void main() {
         restored.stations[0].scheduledArrival,
         DateTime(2026, 7, 29, 6, 30),
       );
-      expect(restored.cachedAt.millisecondsSinceEpoch,
-          original.cachedAt.millisecondsSinceEpoch);
+      expect(
+        restored.cachedAt.millisecondsSinceEpoch,
+        original.cachedAt.millisecondsSinceEpoch,
+      );
     });
 
     test('rebuilds a Journey the rest of the app can render', () {
@@ -314,10 +318,9 @@ void main() {
 
     test('keys by train AND date', () async {
       final store = PrefsOfflineStore(await prefsWith());
-      await store.saveRoute(CachedRoute.fromJourney(
-        journey: journey(),
-        journeyDate: '2026-07-29',
-      ));
+      await store.saveRoute(
+        CachedRoute.fromJourney(journey: journey(), journeyDate: '2026-07-29'),
+      );
 
       expect(
         store.readRoute(trainNumber: '16332', journeyDate: '2026-07-30'),
@@ -331,10 +334,9 @@ void main() {
 
     test('train number is matched case-insensitively', () async {
       final store = PrefsOfflineStore(await prefsWith());
-      await store.saveRoute(CachedRoute.fromJourney(
-        journey: journey(),
-        journeyDate: '2026-07-29',
-      ));
+      await store.saveRoute(
+        CachedRoute.fromJourney(journey: journey(), journeyDate: '2026-07-29'),
+      );
       expect(
         store.readRoute(trainNumber: '  16332 ', journeyDate: '2026-07-29'),
         isNotNull,
@@ -348,10 +350,7 @@ void main() {
       final store = PrefsOfflineStore(prefs);
 
       expect(
-        () => store.readRoute(
-          trainNumber: '16332',
-          journeyDate: '2026-07-29',
-        ),
+        () => store.readRoute(trainNumber: '16332', journeyDate: '2026-07-29'),
         returnsNormally,
       );
       expect(
@@ -365,10 +364,12 @@ void main() {
 
       // One more than the budget allows.
       for (var i = 0; i <= PrefsOfflineStore.maxRoutes; i++) {
-        await store.saveRoute(CachedRoute.fromJourney(
-          journey: journey(),
-          journeyDate: '2026-08-0$i',
-        ));
+        await store.saveRoute(
+          CachedRoute.fromJourney(
+            journey: journey(),
+            journeyDate: '2026-08-0$i',
+          ),
+        );
       }
 
       // The oldest is gone, the newest is kept.
@@ -401,33 +402,34 @@ void main() {
       expect(store.readSession(), isNull);
     });
 
-    test('a null prefs instance degrades quietly instead of throwing',
-        () async {
-      // This is the real path when SharedPreferences fails to initialise at
-      // launch — main() already tolerates that.
-      const store = PrefsOfflineStore(null);
-      final route = CachedRoute.fromJourney(
-        journey: journey(),
-        journeyDate: '2026-07-29',
-      );
+    test(
+      'a null prefs instance degrades quietly instead of throwing',
+      () async {
+        // This is the real path when SharedPreferences fails to initialise at
+        // launch — main() already tolerates that.
+        const store = PrefsOfflineStore(null);
+        final route = CachedRoute.fromJourney(
+          journey: journey(),
+          journeyDate: '2026-07-29',
+        );
 
-      await expectLater(store.saveRoute(route), completes);
-      expect(
-        store.readRoute(trainNumber: '16332', journeyDate: '2026-07-29'),
-        isNull,
-      );
-      expect(store.readSession(), isNull);
-      await expectLater(store.clearSession(), completes);
-    });
+        await expectLater(store.saveRoute(route), completes);
+        expect(
+          store.readRoute(trainNumber: '16332', journeyDate: '2026-07-29'),
+          isNull,
+        );
+        expect(store.readSession(), isNull);
+        await expectLater(store.clearSession(), completes);
+      },
+    );
   });
 
   group('memory store', () {
     test('behaves like the prefs store for the same operations', () async {
       final store = MemoryOfflineStore();
-      await store.saveRoute(CachedRoute.fromJourney(
-        journey: journey(),
-        journeyDate: '2026-07-29',
-      ));
+      await store.saveRoute(
+        CachedRoute.fromJourney(journey: journey(), journeyDate: '2026-07-29'),
+      );
 
       expect(
         store.readRoute(trainNumber: '16332', journeyDate: '2026-07-29'),
@@ -437,12 +439,22 @@ void main() {
         store.readRoute(trainNumber: '16332', journeyDate: '2026-07-30'),
         isNull,
       );
+      expect(store.readRoutes(), hasLength(1));
 
-      await store.saveSession(const OfflineSession(
+      final saved = store.readRoute(
         trainNumber: '16332',
         journeyDate: '2026-07-29',
-        trackingActive: true,
-      ));
+      )!;
+      await store.deleteRoute(saved);
+      expect(store.readRoutes(), isEmpty);
+
+      await store.saveSession(
+        const OfflineSession(
+          trainNumber: '16332',
+          journeyDate: '2026-07-29',
+          trackingActive: true,
+        ),
+      );
       expect(store.readSession(), isNotNull);
       await store.clearSession();
       expect(store.readSession(), isNull);
@@ -461,11 +473,7 @@ void main() {
         journey: Journey(
           trainNumber: '16332',
           trainName: 'Test Express',
-          stations: [
-            station('AAA', 0),
-            station('BBB', 25),
-            station('CCC', 60),
-          ],
+          stations: [station('AAA', 0), station('BBB', 25), station('CCC', 60)],
         ),
         journeyDate: '2026-07-29',
       );
@@ -479,27 +487,29 @@ void main() {
       expect(filled.stations[1].location, isNull);
     });
 
-    test('does not overwrite coordinates the source already supplied',
-        () async {
-      StationCoords.overrideForTest({
-        'AAA': const GeoPoint(99.0, 99.0), // deliberately wrong
-      });
+    test(
+      'does not overwrite coordinates the source already supplied',
+      () async {
+        StationCoords.overrideForTest({
+          'AAA': const GeoPoint(99.0, 99.0), // deliberately wrong
+        });
 
-      final route = CachedRoute.fromJourney(
-        journey: Journey(
-          trainNumber: '16332',
-          trainName: 'Test Express',
-          stations: [
-            station('AAA', 0, at: const GeoPoint(10.0, 76.0)),
-            station('BBB', 25, at: const GeoPoint(10.2, 76.1)),
-          ],
-        ),
-        journeyDate: '2026-07-29',
-      );
+        final route = CachedRoute.fromJourney(
+          journey: Journey(
+            trainNumber: '16332',
+            trainName: 'Test Express',
+            stations: [
+              station('AAA', 0, at: const GeoPoint(10.0, 76.0)),
+              station('BBB', 25, at: const GeoPoint(10.2, 76.1)),
+            ],
+          ),
+          journeyDate: '2026-07-29',
+        );
 
-      final filled = await backfillCoordinates(route);
-      expect(filled.stations[0].location, const GeoPoint(10.0, 76.0));
-    });
+        final filled = await backfillCoordinates(route);
+        expect(filled.stations[0].location, const GeoPoint(10.0, 76.0));
+      },
+    );
 
     test('an empty asset leaves the route untouched', () async {
       StationCoords.overrideForTest(<String, GeoPoint>{});

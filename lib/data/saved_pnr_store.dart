@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../models/pnr_status.dart';
 import '../models/train_summary.dart';
@@ -30,6 +30,20 @@ class SavedPnrStore {
   static final SavedPnrStore instance = SavedPnrStore._();
 
   static const String _key = 'saved_pnrs_v1';
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
+
+  Future<String?> _readRaw() async {
+    final secure = await _secureStorage.read(key: _key);
+    if (secure != null && secure.trim().isNotEmpty) return secure;
+
+    // The previous implementation stored PNRs in plaintext preferences. Do not
+    // read that legacy value back: security takes precedence over silently
+    // reintroducing sensitive data into the app process.
+    return null;
+  }
+
+  Future<void> _writeRaw(String value) =>
+      _secureStorage.write(key: _key, value: value);
 
   /// Save or update a PNR result in local storage.
   ///
@@ -68,9 +82,8 @@ class SavedPnrStore {
       final updatedList = existing.where((p) => p.pnr != result.pnr).toList()
         ..insert(0, result);
 
-      final prefs = await SharedPreferences.getInstance();
       final jsonList = updatedList.map(_toJson).toList();
-      await prefs.setString(_key, jsonEncode(jsonList));
+      await _writeRaw(jsonEncode(jsonList));
 
       return upgradeEvent;
     } catch (e) {
@@ -82,12 +95,12 @@ class SavedPnrStore {
   /// Get all saved PNR tickets from storage, automatically pruning completed journey tickets 48h past journey date.
   Future<List<PnrResult>> getSavedPnrs() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_key);
+      final raw = await _readRaw();
       if (raw == null || raw.trim().isEmpty) {
-        // Seed a default ticket — write directly to prefs to avoid recursion
+        // Seed a default ticket — write directly to secure storage to avoid
+        // recursion.
         final initial = _defaultGaribRath();
-        await prefs.setString(_key, jsonEncode([_toJson(initial)]));
+        await _writeRaw(jsonEncode([_toJson(initial)]));
         return [initial];
       }
 
@@ -101,7 +114,8 @@ class SavedPnrStore {
           if (parsed != null) {
             // Auto-remove tickets 48 hours after journey date completes
             final jDate = parsed.journeyDate;
-            if (jDate != null && jDate.add(const Duration(hours: 48)).isBefore(now)) {
+            if (jDate != null &&
+                jDate.add(const Duration(hours: 48)).isBefore(now)) {
               continue; // Expired past journey date — prune
             }
             out.add(parsed);
@@ -111,7 +125,7 @@ class SavedPnrStore {
 
       // Persist pruned list if any old tickets auto-expired
       if (out.length != decoded.length) {
-        await prefs.setString(_key, jsonEncode(out.map(_toJson).toList()));
+        await _writeRaw(jsonEncode(out.map(_toJson).toList()));
       }
 
       return out;
@@ -155,9 +169,8 @@ class SavedPnrStore {
     try {
       final existing = await getSavedPnrs();
       final updated = existing.where((p) => p.pnr != pnr).toList();
-      final prefs = await SharedPreferences.getInstance();
       final jsonList = updated.map(_toJson).toList();
-      await prefs.setString(_key, jsonEncode(jsonList));
+      await _writeRaw(jsonEncode(jsonList));
     } catch (e) {
       debugPrint('[SavedPnrStore] Error removing PNR: $e');
     }
@@ -183,11 +196,13 @@ class SavedPnrStore {
       'travelClass': p.travelClass,
       'chartStatus': p.chartStatus?.name,
       'passengers': p.passengers
-          .map((pass) => {
-                'index': pass.index,
-                'booking': pass.booking.berthLine,
-                'current': pass.current.berthLine,
-              })
+          .map(
+            (pass) => {
+              'index': pass.index,
+              'booking': pass.booking.berthLine,
+              'current': pass.current.berthLine,
+            },
+          )
           .toList(),
     };
   }
@@ -219,8 +234,8 @@ class SavedPnrStore {
       final chartStatus = chartStr == 'prepared'
           ? ChartStatus.prepared
           : chartStr == 'notPrepared'
-              ? ChartStatus.notPrepared
-              : null;
+          ? ChartStatus.notPrepared
+          : null;
 
       final pList = map['passengers'] as List?;
       final passengers = <PnrPassenger>[];
@@ -231,11 +246,13 @@ class SavedPnrStore {
             final idx = (pm['index'] as num?)?.toInt() ?? (i + 1);
             final bStr = pm['booking']?.toString() ?? 'CNF';
             final cStr = pm['current']?.toString() ?? bStr;
-            passengers.add(PnrPassenger(
-              index: idx,
-              booking: SeatAllocation.fromStatusString(bStr),
-              current: SeatAllocation.fromStatusString(cStr),
-            ));
+            passengers.add(
+              PnrPassenger(
+                index: idx,
+                booking: SeatAllocation.fromStatusString(bStr),
+                current: SeatAllocation.fromStatusString(cStr),
+              ),
+            );
           }
         }
       }
@@ -253,7 +270,7 @@ class SavedPnrStore {
                   index: 1,
                   booking: const SeatAllocation.confirmed(null, null),
                   current: const SeatAllocation.confirmed(null, null),
-                )
+                ),
               ],
       );
     } catch (e) {

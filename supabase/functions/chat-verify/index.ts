@@ -21,6 +21,7 @@ import {
   evaluateSession,
   type GpsSample,
 } from "../_shared/journey_match.ts";
+import { allowRateLimit, requestFingerprint } from "../_shared/security.ts";
 
 /** Samples accepted per request. The client sends a rolling window. */
 const MAX_SAMPLES_PER_CALL = 40;
@@ -40,6 +41,15 @@ Deno.serve(async (req) => {
     }
 
     const db = admin();
+    if (!await allowRateLimit(
+      db,
+      "chat-verify",
+      await requestFingerprint(req),
+      30,
+      60,
+    )) {
+      return json({ error: "too many verification requests", code: "rate_limited" }, 429);
+    }
     const { data: userData, error: userErr } = await db.auth.getUser(jwt);
     const user = userData?.user;
     if (userErr || !user?.id) {
@@ -47,6 +57,18 @@ Deno.serve(async (req) => {
         error: "Chat requires a signed-in account.",
         code: "auth_required",
       }, 401);
+    }
+
+    const { data: ageState } = await db
+      .from("chat_users")
+      .select("is_adult")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (ageState?.is_adult !== true) {
+      return json({
+        error: "adult age attestation required",
+        code: "age_attestation_required",
+      }, 403);
     }
 
     const body = await req.json().catch(() => ({}));

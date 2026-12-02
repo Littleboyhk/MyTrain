@@ -1,10 +1,6 @@
-import 'package:flutter_dotenv/flutter_dotenv.dart';
-
 /// Auth-side tunables that must MIRROR the Supabase dashboard.
 ///
-/// These are read from `.env` / `--dart-define` rather than hardcoded, because
-/// they duplicate server settings that can change without a code deploy — and a
-/// countdown that disagrees with the server is worse than no countdown.
+/// These are read from `--dart-define` rather than a bundled environment file.
 ///
 /// Current server values (read from the project's auth config):
 ///   sms_otp_exp       = 60   <-- NOT 300. Raise it in the dashboard, then set
@@ -19,13 +15,7 @@ class AuthConfig {
     if (key == 'SMS_OTP_EXP_SECONDS' && fromDefine.isNotEmpty) {
       return int.tryParse(fromDefine) ?? fallback;
     }
-    try {
-      final raw = dotenv.env[key]?.trim();
-      if (raw == null || raw.isEmpty) return fallback;
-      return int.tryParse(raw) ?? fallback;
-    } catch (_) {
-      return fallback;
-    }
+    return fallback;
   }
 
   /// How long an SMS code stays valid. Mirrors `sms_otp_exp`.

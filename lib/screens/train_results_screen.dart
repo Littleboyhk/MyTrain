@@ -42,16 +42,10 @@ import 'live_tracking_screen.dart';
 /// RAILKIT_MONTHLY_LIMIT and silently capped live tracking at 50 requests a month
 /// on a 10,000-request account. This screen deliberately adds NO direct call path.
 ///
-/// NOTE: `search-trains` does not currently go through `cachedCall`, so despite
-/// what this note used to claim it is neither cached under `search:FROM:TO` nor
-/// counted. Restoring that is tracked separately; the reasoning below about not
-/// refetching still stands, and matters more while the cache is absent.
-///
-/// The search is fetched ONCE and every filter/sort here is applied client-side.
-/// That is not just an optimisation: the cache key intentionally omits the date
-/// (RailKit's search ignores it, and a 3-argument call returns HTTP 502), so a
-/// date change could not produce different results anyway. Refetching per filter
-/// tap would burn quota for an identical payload.
+/// `search-trains` is cache-first on the server and includes the selected journey
+/// date in its RailKit request/cache key. The search is fetched ONCE for the
+/// screen, then the running-day/date filters and sorting are applied client-side;
+/// changing a filter does not spend another API request for the same loaded list.
 class TrainResultsScreen extends ConsumerStatefulWidget {
   const TrainResultsScreen({
     super.key,
@@ -131,25 +125,39 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
     return switch (_dateFilter) {
       _DateFilter.allDates => null,
       _DateFilter.today => DateTime(now.year, now.month, now.day),
-      _DateFilter.tomorrow =>
-        DateTime(now.year, now.month, now.day).add(const Duration(days: 1)),
+      _DateFilter.tomorrow => DateTime(
+        now.year,
+        now.month,
+        now.day,
+      ).add(const Duration(days: 1)),
       _DateFilter.calendar => _calendarDate,
     };
   }
 
   String get _datePillLabel => switch (_dateFilter) {
-        _DateFilter.allDates => 'All Dates',
-        _DateFilter.today => 'Today',
-        _DateFilter.tomorrow => 'Tomorrow',
-        _DateFilter.calendar => _calendarDate == null
-            ? 'All Dates'
-            : '${_calendarDate!.day} ${_monthName(_calendarDate!.month)}',
-      };
+    _DateFilter.allDates => 'All Dates',
+    _DateFilter.today => 'Today',
+    _DateFilter.tomorrow => 'Tomorrow',
+    _DateFilter.calendar =>
+      _calendarDate == null
+          ? 'All Dates'
+          : '${_calendarDate!.day} ${_monthName(_calendarDate!.month)}',
+  };
 
   static String _monthName(int m) => const [
-        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-      ][m - 1];
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ][m - 1];
 
   // ---------------------------------------------------------------------------
   // Filtering + sorting (all client-side, see class doc)
@@ -169,12 +177,17 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
       }).toList();
     }
 
-    out = [...out]..sort((a, b) {
-      final av = _minutes(_sort == _SortBy.departure ? a.departure : a.arrival);
-      final bv = _minutes(_sort == _SortBy.departure ? b.departure : b.arrival);
-      if (av == null || bv == null) return 0;
-      return av.compareTo(bv);
-    });
+    out = [...out]
+      ..sort((a, b) {
+        final av = _minutes(
+          _sort == _SortBy.departure ? a.departure : a.arrival,
+        );
+        final bv = _minutes(
+          _sort == _SortBy.departure ? b.departure : b.arrival,
+        );
+        if (av == null || bv == null) return 0;
+        return av.compareTo(bv);
+      });
     return out;
   }
 
@@ -319,17 +332,18 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
           Expanded(
             child: Text(
               'Search Results',
-              style: AppText.titleStrong
-                  .copyWith(color: g.textPrimary, fontSize: 19),
+              style: AppText.titleStrong.copyWith(
+                color: g.textPrimary,
+                fontSize: 19,
+              ),
             ),
           ),
           IconActionButton(
             icon: Icons.ios_share_rounded,
             iconSize: 18,
             background: false,
-            onTap: () => _notAvailable(
-              'Sharing a result list isn\'t built yet.',
-            ),
+            onTap: () =>
+                _notAvailable('Sharing a result list isn\'t built yet.'),
           ),
           _overflowMenu(g),
         ],
@@ -362,13 +376,17 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
       itemBuilder: (context) => [
         PopupMenuItem(
           value: 'refresh',
-          child: Text('Refresh results',
-              style: AppText.label.copyWith(color: g.textPrimary)),
+          child: Text(
+            'Refresh results',
+            style: AppText.label.copyWith(color: g.textPrimary),
+          ),
         ),
         PopupMenuItem(
           value: 'report',
-          child: Text('Report missing train',
-              style: AppText.label.copyWith(color: g.textPrimary)),
+          child: Text(
+            'Report missing train',
+            style: AppText.label.copyWith(color: g.textPrimary),
+          ),
         ),
       ],
     );
@@ -376,11 +394,7 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
 
   void _reportMissing() {
     Haptics.tap();
-    showReportMissingTrainSheet(
-      context,
-      from: widget.from,
-      to: widget.to,
-    );
+    showReportMissingTrainSheet(context, from: widget.from, to: widget.to);
   }
 
   // ---------------------------------------------------------------------------
@@ -409,9 +423,8 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
               // fields at all, so this cannot be a working toggle. Rendered
               // unavailable rather than faked.
               unavailable: true,
-              onTap: () => _notAvailable(
-                'Fares aren\'t in our rail data source yet.',
-              ),
+              onTap: () =>
+                  _notAvailable('Fares aren\'t in our rail data source yet.'),
             ),
           ),
           const SizedBox(width: 8),
@@ -438,8 +451,9 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
     // otherwise mean ten identical provider subscriptions. This sits outside the
     // FutureBuilder so flipping the setting rebuilds the list without refetching
     // (see the quota note on this class).
-    final bool compact =
-        ref.watch(appSettingsProvider.select((s) => s.compactResults));
+    final bool compact = ref.watch(
+      appSettingsProvider.select((s) => s.compactResults),
+    );
     // One clock reading for the whole list, so two cards can never disagree
     // about whether "now" is before or after the same departure time.
     final now = DateTime.now();
@@ -517,7 +531,9 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
 
   Widget _buildSplitJourneyFallback(BuildContext context, GlassTheme g) {
     return FutureBuilder<List<SplitJourneyCombo>>(
-      future: ref.read(splitJourneyServiceProvider).findSplitJourneys(
+      future: ref
+          .read(splitJourneyServiceProvider)
+          .findSplitJourneys(
             from: widget.from,
             to: widget.to,
             date: _effectiveDate,
@@ -570,7 +586,9 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Text(
                       'NO DIRECT TICKETS — TRY A SPLIT JOURNEY',
-                      style: AppText.overline.copyWith(color: GlassTheme.accentViolet),
+                      style: AppText.overline.copyWith(
+                        color: GlassTheme.accentViolet,
+                      ),
                     ),
                   ),
                   SplitJourneyDisclaimer(
@@ -604,12 +622,29 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
   Widget _errorState(Object? err) {
     final g = context.glass;
     final quota = err is RailKitException && err.isQuota;
-    final message = quota
-        ? 'Live railway data is temporarily unavailable — the monthly request '
-            'limit was reached. Please check back later.'
+    final message = err is RailKitException
+        ? switch (err.code) {
+            RailKitErrorCode.quotaExceeded =>
+              'Live railway data is temporarily unavailable — the monthly '
+                  'request limit was reached. Please check back later.',
+            RailKitErrorCode.functionNotDeployed =>
+              'Live railway data isn\'t connected yet — the search backend '
+                  'hasn\'t been deployed.',
+            RailKitErrorCode.notConfigured ||
+            RailKitErrorCode.invalidKey ||
+            RailKitErrorCode.inactiveKey =>
+              'Live railway data is unavailable — check the RailKit service '
+                  'configuration.',
+            RailKitErrorCode.validation =>
+              'RailKit rejected this route or journey date. Please check the '
+                  'station codes and date.',
+            RailKitErrorCode.upstreamUnavailable =>
+              'RailKit is temporarily unavailable. Please try again later.',
+            _ => L10n.of(context).unableToFetchRoute,
+          }
         : err is RapidApiException
-            ? err.message
-            : L10n.of(context).unableToFetchRoute;
+        ? err.message
+        : L10n.of(context).unableToFetchRoute;
     return _message(
       quota ? Icons.hourglass_bottom_rounded : Icons.cloud_off_rounded,
       message,
@@ -710,13 +745,15 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
       return;
     }
 
-    final iso = '${widget.date.year}'
+    final iso =
+        '${widget.date.year}'
         '-${widget.date.month.toString().padLeft(2, '0')}'
         '-${widget.date.day.toString().padLeft(2, '0')}';
 
     // One train on screen is not a choice worth asking about.
-    final TrainSummary? picked =
-        trains.length == 1 ? trains.first : await _pickTrainForAvailability(trains);
+    final TrainSummary? picked = trains.length == 1
+        ? trains.first
+        : await _pickTrainForAvailability(trains);
     if (picked == null || !mounted) return;
 
     await showSeatAvailabilitySheet(
@@ -732,7 +769,8 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
   /// Which train to check. A plain glass list — the availability query is
   /// per-train, so this is the missing input rather than a preference.
   Future<TrainSummary?> _pickTrainForAvailability(
-      List<TrainSummary> trains) async {
+    List<TrainSummary> trains,
+  ) async {
     final g = context.glass;
     return showModalBottomSheet<TrainSummary>(
       context: context,
@@ -776,7 +814,9 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
                         onTap: () => Navigator.of(ctx).pop(t),
                         child: GlassContainer(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 12),
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
                           child: Row(
                             children: [
                               Expanded(
@@ -798,14 +838,18 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                          color: g.textSecondary,
-                                          fontSize: 12),
+                                        color: g.textSecondary,
+                                        fontSize: 12,
+                                      ),
                                     ),
                                   ],
                                 ),
                               ),
-                              Icon(Icons.chevron_right_rounded,
-                                  size: 20, color: g.textMuted),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 20,
+                                color: g.textMuted,
+                              ),
                             ],
                           ),
                         ),
@@ -851,8 +895,11 @@ class _TrainResultsScreenState extends ConsumerState<TrainResultsScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.event_seat_rounded,
-                    size: 18, color: Colors.white),
+                const Icon(
+                  Icons.event_seat_rounded,
+                  size: 18,
+                  color: Colors.white,
+                ),
                 const SizedBox(width: 8),
                 Text(
                   'Check seat availability',
@@ -886,8 +933,8 @@ const int _kAutoPlatformLookups = 2;
 /// One flattened list entry: either a route band ([train] == null) or a card.
 class _Row {
   const _Row.header(this.fromCode, this.fromName, this.toCode, this.toName)
-      : train = null,
-        cardIndex = -1;
+    : train = null,
+      cardIndex = -1;
   const _Row.card(
     TrainSummary this.train,
     this.fromCode,
@@ -929,21 +976,13 @@ List<_Row> _groupByLeg(List<TrainSummary> trains) {
   for (final key in order) {
     final group = byLeg[key]!;
     final first = group.first;
-    rows.add(_Row.header(
-      first.fromCode,
-      first.fromName,
-      first.toCode,
-      first.toName,
-    ));
+    rows.add(
+      _Row.header(first.fromCode, first.fromName, first.toCode, first.toName),
+    );
     for (final t in group) {
-      rows.add(_Row.card(
-        t,
-        t.fromCode,
-        t.fromName,
-        t.toCode,
-        t.toName,
-        cardIndex++,
-      ));
+      rows.add(
+        _Row.card(t, t.fromCode, t.fromName, t.toCode, t.toName, cardIndex++),
+      );
     }
   }
   return rows;
@@ -981,8 +1020,11 @@ class RouteHeaderBand extends StatelessWidget {
             Expanded(child: _end(g, fromCode, fromName, TextAlign.left)),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Icon(Icons.arrow_forward_rounded,
-                  size: 16, color: GlassTheme.accentIndigo),
+              child: Icon(
+                Icons.arrow_forward_rounded,
+                size: 16,
+                color: GlassTheme.accentIndigo,
+              ),
             ),
             Expanded(child: _end(g, toCode, toName, TextAlign.right)),
           ],
@@ -994,8 +1036,9 @@ class RouteHeaderBand extends StatelessWidget {
   Widget _end(GlassTheme g, String code, String name, TextAlign align) {
     final right = align == TextAlign.right;
     return Column(
-      crossAxisAlignment:
-          right ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      crossAxisAlignment: right
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       children: [
         Text(
           code,
@@ -1112,7 +1155,8 @@ Future<_DateFilter?> _showDateFilterSheet(
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.45),
     isScrollControlled: true,
-    builder: (ctx) => _DateFilterSheet(originName: originName, current: current),
+    builder: (ctx) =>
+        _DateFilterSheet(originName: originName, current: current),
   );
 }
 
@@ -1134,8 +1178,8 @@ class _DateFilterSheetState extends State<_DateFilterSheet> {
     final g = context.glass;
     final media = MediaQuery.of(context);
 
-    return Padding
-      (padding: EdgeInsets.only(
+    return Padding(
+      padding: EdgeInsets.only(
         left: 12,
         right: 12,
         bottom: 12 + media.viewPadding.bottom,
@@ -1188,9 +1232,7 @@ class _DateFilterSheetState extends State<_DateFilterSheet> {
                   decoration: BoxDecoration(
                     color: g.fill,
                     borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: g.border.withValues(alpha: 0.3),
-                    ),
+                    border: Border.all(color: g.border.withValues(alpha: 0.3)),
                   ),
                   child: Text(
                     'Cancel',
@@ -1260,8 +1302,7 @@ class _DateFilterSheetState extends State<_DateFilterSheet> {
               ),
             ),
             if (value == _DateFilter.calendar)
-              Icon(Icons.calendar_month_rounded,
-                  size: 18, color: g.textMuted),
+              Icon(Icons.calendar_month_rounded, size: 18, color: g.textMuted),
           ],
         ),
       ),

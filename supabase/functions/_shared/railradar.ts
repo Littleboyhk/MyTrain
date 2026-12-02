@@ -9,6 +9,7 @@
 // so route responses are cached 24h and every real call is counted.
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { trainNameFromPayload } from "./train_names.ts";
+import { allowRateLimit } from "./security.ts";
 
 const BASE_URL = "https://api.railradar.in/v1";
 
@@ -210,9 +211,27 @@ export async function cachedCall<T>(opts: {
   cacheKey: string;
   ttlSeconds: number;
   run: () => Promise<T>;
+  requestKey?: string;
 }): Promise<RailRadarResult<T>> {
-  const { db, method, cacheKey, ttlSeconds, run } = opts;
+  const { db, method, cacheKey, ttlSeconds, run, requestKey } = opts;
   const day = dayKey();
+
+  if (requestKey) {
+    const allowed = await allowRateLimit(
+      db,
+      `railradar:${method}`,
+      requestKey,
+      30,
+      60,
+    );
+    if (!allowed) {
+      throw new RailRadarError(
+        "quota_exceeded",
+        "Too many requests. Please try again later.",
+        429,
+      );
+    }
+  }
 
   // 1) Fresh cache hit — free.
   const { data: row, error: cacheErr } = await db
@@ -255,7 +274,34 @@ export async function cachedCall<T>(opts: {
     );
   }
 
-  // 3) Real request.
+  // 3) Atomically reserve one daily budget unit before the upstream request.
+  const { data: reserved, error: reserveErr } = await db.rpc(
+    "railradar_try_reserve_usage",
+    { p_day: day, p_limit: RAILRADAR_DAILY_LIMIT },
+  );
+  if (reserveErr || typeof reserved !== "number") {
+    console.error(
+      "[railradar] USAGE RESERVATION FAILED — refusing an uncapped request:",
+      reserveErr?.message ?? "invalid reservation response",
+    );
+    throw new RailRadarSchemaError("railradar_try_reserve_usage");
+  }
+  if (reserved < 0) {
+    if (hasCache) {
+      return {
+        data: row!.response_json as T,
+        cached: true,
+        usage: { day, count: RAILRADAR_DAILY_LIMIT, limit: RAILRADAR_DAILY_LIMIT, warn: true },
+      };
+    }
+    throw new RailRadarError(
+      "quota_exceeded",
+      "Daily RailRadar request budget reached",
+      429,
+    );
+  }
+
+  // 4) Real request.
   let result: T;
   try {
     result = await run() as T;
@@ -270,13 +316,13 @@ export async function cachedCall<T>(opts: {
       return {
         data: row!.response_json as T,
         cached: true,
-        usage: { day, count: current, limit: RAILRADAR_DAILY_LIMIT, warn: true },
+          usage: { day, count: reserved, limit: RAILRADAR_DAILY_LIMIT, warn: true },
       };
     }
     throw e;
   }
 
-  // 4) Store + count + log.
+  // 5) Store + log. The budget was reserved before the request.
   const { error: upsertErr } = await db.from("railradar_cache").upsert({
     cache_key: cacheKey,
     method,
@@ -301,21 +347,11 @@ export async function cachedCall<T>(opts: {
   // left search results showing the operator's 16-character abbreviation.
   await rememberTrainName(db, result);
 
-  const { data: newCount, error: rpcErr } = await db.rpc(
-    "railradar_increment_usage",
-    { p_day: day },
-  );
-  if (rpcErr) {
-    console.error(
-      "[railradar] DAILY COUNTER FAILED — budget guard not tracking:",
-      rpcErr.message,
-    );
-  }
   await db.from("railradar_api_log").insert({
     day, method, cache_key: cacheKey, ok: true, status: 200,
   });
 
-  const count = typeof newCount === "number" ? newCount : current + 1;
+  const count = reserved;
   return {
     data: result,
     cached: false,
