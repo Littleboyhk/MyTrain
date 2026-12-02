@@ -1029,4 +1029,55 @@ void main() {
       expect(centres.first, greaterThan(RailMetrics.timeColBase));
     });
   });
+
+  group('smooth local station animation', () {
+    testWidgets('expands and collapses smoothly over time rather than snapping',
+        (tester) async {
+      useTallSurface(tester);
+      final stations = [
+        st('A', 0),
+        st('B', 40),
+        st('P1', 55, passThrough: true),
+        st('P2', 70, passThrough: true),
+        st('C', 110),
+      ];
+
+      await tester.pumpWidget(harness(ready(stations, fromIndex: 0)));
+      await pumpFrames(tester);
+
+      // Tap main station B to start opening local pass-throughs P1..P2.
+      await tester.tap(find.text('Station B'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+
+      // Mid-expand: ClipRect/Align reveals rows progressively before settling.
+      final midHeight = tester.getSize(
+        find.ancestor(
+          of: find.text('Station P1'),
+          matching: find.byType(ClipRect),
+        ).first,
+      ).height;
+      expect(midHeight, greaterThan(0));
+
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Station P1'), findsOneWidget);
+      final settledHeight = tester.getSize(
+        find.ancestor(
+          of: find.text('Station P1'),
+          matching: find.byType(RailStationRow),
+        ).first,
+      ).height;
+      expect(midHeight, lessThan(settledHeight));
+
+      // Tap B again to collapse: rows remain visibly gliding shut mid-flight.
+      await tester.tap(find.text('Station B'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(find.text('Station P1'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Station P1'), findsNothing);
+      expect(find.byType(RailGapRow), findsOneWidget);
+    });
+  });
 }

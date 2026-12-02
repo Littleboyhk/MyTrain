@@ -177,7 +177,7 @@ Widget glassBottomInnerShadow(BorderRadius radius, bool dark,
   );
 }
 
-/// Paints a clean, subtle 1px rim stroke (NO stark white top highlight line).
+/// Paints a crisp, uniform 1px frosted white rim around all edges.
 class GlassRimPainter extends CustomPainter {
   const GlassRimPainter({
     required this.borderRadius,
@@ -196,9 +196,7 @@ class GlassRimPainter extends CustomPainter {
     final Paint paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
-      ..color = dark
-          ? Colors.white.withValues(alpha: 0.16)
-          : Colors.black.withValues(alpha: 0.10);
+      ..color = Colors.white.withValues(alpha: dark ? 0.18 : 0.55);
 
     canvas.drawRRect(rrect, paint);
   }

@@ -652,12 +652,17 @@ RailkitLiveStatus? liveStatusFromRailkitTrack(dynamic data) {
     // time going backwards means the run has crossed midnight.
     var dayOffset = 0;
     int? previousMinuteOfDay;
+    var hasPassedEntry = false;
+    StationLiveStatus? firstStoppage;
 
     for (final raw in (m['timeline'] as List)) {
       if (raw is! Map) continue;
       final s = raw.cast<String, dynamic>();
 
       final stage = _stageFromRailkit(_s(s['status']));
+      if (stage == StationLiveStage.passed) {
+        hasPassedEntry = true;
+      }
       final code = _s(
         _first(s, ['stationCode', 'code', 'stnCode', 'station_code']),
       ).toUpperCase();
@@ -702,13 +707,15 @@ RailkitLiveStatus? liveStatusFromRailkitTrack(dynamic data) {
       }
 
       final platform = _s(s['platform']);
-      perStation[code] = StationLiveStatus(
+      final entry = StationLiveStatus(
         stationCode: code,
         stage: stage,
         arrival: _legFromRailkit(s['arrival'], anchor, dayOffset),
         departure: _legFromRailkit(s['departure'], anchor, dayOffset),
         platform: platform.isEmpty ? null : platform,
       );
+      perStation[code] = entry;
+      firstStoppage ??= entry;
     }
 
     final hasDepartedStops = perStation.values.any(
@@ -716,15 +723,34 @@ RailkitLiveStatus? liveStatusFromRailkitTrack(dynamic data) {
           s.stage == StationLiveStage.passed ||
           s.stage == StationLiveStage.current,
     );
+    final lowerNote = note.toLowerCase();
+    final hasNotStartedNote =
+        lowerNote.contains('yet to start') ||
+        lowerNote.contains('yet to depart') ||
+        lowerNote.contains('not started');
+    final hasStartedNote =
+        lowerNote.contains('departed') ||
+        lowerNote.contains('arrived') ||
+        lowerNote.contains('crossed') ||
+        lowerNote.contains('running');
+    // RailKit marks a train sitting in the origin platform before departure as
+    // `current` on stop 0 with only a starred estimated departure (`*`) and no
+    // `passed` stops anywhere in the timeline.
+    final originWaitingAtPlatform =
+        firstStoppage != null &&
+        !hasPassedEntry &&
+        current == firstStoppage.stationCode &&
+        !firstStoppage.departure.hasObservedActual &&
+        !hasStartedNote;
 
     return RailkitLiveStatus(
       currentStationCode: current.isEmpty ? null : current,
       statusNote: note,
       delayMinutes: delay,
       started:
-          current.isNotEmpty ||
-          hasDepartedStops ||
-          !note.toLowerCase().contains('yet to start'),
+          !hasNotStartedNote &&
+          !originWaitingAtPlatform &&
+          (current.isNotEmpty || hasDepartedStops),
       // Both spellings: the deployed payload sends `trainName` (verified on
       // 16525, 12601, 16528, 16649, 12626), while this repo's older hand-built
       // fixtures use `train_name`. Blank stays null so a caller can tell

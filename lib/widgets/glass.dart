@@ -118,10 +118,9 @@ Color glassStroke(BuildContext context) {
   return Colors.white.withValues(alpha: dark ? 0.14 : 0.55);
 }
 
-/// Strokes a 1px rounded-rect rim with a top-left → bottom-right white
-/// gradient (bright, lit corner fading to near-invisible). Passed as a
-/// `foregroundPainter` so it sits above the fill — THIS is what reads as glass
-/// rather than a flat `Border.all`.
+/// Strokes a 1px rounded-rect rim evenly around the entire perimeter so every
+/// glass surface keeps the same crisp frosted border on all four sides instead
+/// of fading dark along the right or bottom edge.
 class SpecularRimPainter extends CustomPainter {
   const SpecularRimPainter({
     required this.borderRadius,
@@ -137,21 +136,10 @@ class SpecularRimPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final Rect rect = Offset.zero & size;
     final RRect rrect = borderRadius.toRRect(rect).deflate(strokeWidth / 2);
-    final double tl = dark ? 0.32 : 0.70;
-    final double br = dark ? 0.03 : 0.10;
     final Paint paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Colors.white.withValues(alpha: tl),
-          Colors.white.withValues(alpha: dark ? 0.10 : 0.28),
-          Colors.white.withValues(alpha: br),
-        ],
-        stops: const [0.0, 0.45, 1.0],
-      ).createShader(rect);
+      ..color = Colors.white.withValues(alpha: dark ? 0.18 : 0.55);
     canvas.drawRRect(rrect, paint);
   }
 

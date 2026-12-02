@@ -7,6 +7,7 @@ import {
   RailKitError,
   rk,
   toRailkitDate,
+  trackTtlForBudget,
   TRAIN_NO,
   TTL,
 } from "../_shared/railkit.ts";
@@ -63,7 +64,7 @@ Deno.serve(async (req) => {
         db,
         method: "track",
         cacheKey: `track:${trainNumber}:${date}`,
-        ttlSeconds: TTL.track,
+        ttlSeconds: trackTtlForBudget(),
         requestKey: await requestFingerprint(req),
         run: () => rk.track(trainNumber, toRailkitDate(date)),
       });

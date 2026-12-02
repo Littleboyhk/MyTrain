@@ -50,11 +50,19 @@ class RailTrackTimelineSliver extends StatefulWidget {
 }
 
 class _RailTrackTimelineSliverState extends State<RailTrackTimelineSliver>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   /// Toggle keys — the index of the significant station a run sits below — of
   /// every collapsed run the user has opened. Set by tapping that station (or
   /// the invisible empty track of the collapsed gap below it).
   final Set<int> _expandedGaps = <int>{};
+
+  /// Gaps currently playing a smooth accordion collapse before removing from
+  /// [_expandedGaps].
+  final Set<int> _collapsingGaps = <int>{};
+
+  /// Active reveal/fold animation controllers keyed by owning station index.
+  final Map<int, AnimationController> _gapControllers =
+      <int, AnimationController>{};
 
   late RailTrackLayout _layout;
 
@@ -98,6 +106,10 @@ class _RailTrackTimelineSliverState extends State<RailTrackTimelineSliver>
 
   @override
   void dispose() {
+    for (final ctl in _gapControllers.values) {
+      ctl.dispose();
+    }
+    _gapControllers.clear();
     _markerCtl.dispose();
     super.dispose();
   }
@@ -166,20 +178,73 @@ class _RailTrackTimelineSliverState extends State<RailTrackTimelineSliver>
     _tops = tops;
   }
 
-  /// Reveal or fold the collapsed run keyed by [gapAfter] — the index of the
-  /// significant station the run sits below. Driven by tapping anywhere on that
-  /// station's row, which is now the only trigger: the collapsed stretch of track
-  /// below it is inert (see [RailGapRow]).
+  /// Reveal or collapse the local run keyed by [gapAfter] smoothly — tapping an
+  /// open main station glides its revealed local stops shut before restoring the
+  /// collapsed gap stretch.
   void _toggleRun(int gapAfter) {
     Haptics.selection();
+    final isOpen =
+        _expandedGaps.contains(gapAfter) && !_collapsingGaps.contains(gapAfter);
+    if (isOpen) {
+      setState(() {
+        _collapsingGaps.add(gapAfter);
+        final ctl = _gapControllers.putIfAbsent(
+          gapAfter,
+          () => _createGapController(gapAfter, initialValue: 1.0),
+        );
+        ctl.reverse();
+      });
+      return;
+    }
+
     setState(() {
-      if (!_expandedGaps.remove(gapAfter)) {
-        _expandedGaps.add(gapAfter);
-      }
+      _collapsingGaps.remove(gapAfter);
+      _expandedGaps.add(gapAfter);
+      final ctl = _gapControllers.putIfAbsent(
+        gapAfter,
+        () => _createGapController(gapAfter, initialValue: 0.0),
+      );
+      ctl.forward();
       // The rows moved but the train did not, so the marker is repositioned
       // without a glide.
       _rebuild(animateMarker: false);
     });
+  }
+
+  AnimationController _createGapController(
+    int gapAfter, {
+    required double initialValue,
+  }) {
+    final ctl = AnimationController(
+      vsync: this,
+      value: initialValue,
+      duration: const Duration(milliseconds: 300),
+      reverseDuration: const Duration(milliseconds: 240),
+    );
+    ctl.addStatusListener((status) {
+      if (!mounted) return;
+      if (status == AnimationStatus.completed &&
+          !_collapsingGaps.contains(gapAfter)) {
+        setState(() {
+          final removed = _gapControllers.remove(gapAfter);
+          if (removed != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => removed.dispose());
+          }
+        });
+      } else if (status == AnimationStatus.dismissed &&
+          _collapsingGaps.contains(gapAfter)) {
+        setState(() {
+          _collapsingGaps.remove(gapAfter);
+          _expandedGaps.remove(gapAfter);
+          final removed = _gapControllers.remove(gapAfter);
+          if (removed != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => removed.dispose());
+          }
+          _rebuild(animateMarker: false);
+        });
+      }
+    });
+    return ctl;
   }
 
   // ---------------------------------------------------------------------------
@@ -306,7 +371,8 @@ class _RailTrackTimelineSliverState extends State<RailTrackTimelineSliver>
                   // that run on tap; localsExpanded says which way it is.
                   hiddenAfterCount: item.hiddenAfterCount,
                   hiddenArePassThrough: item.hiddenArePassThrough,
-                  localsExpanded: _expandedGaps.contains(item.stationIndex),
+                  localsExpanded: _expandedGaps.contains(item.stationIndex) &&
+                      !_collapsingGaps.contains(item.stationIndex),
                   onToggleLocals: () => _toggleRun(item.stationIndex),
                 ),
               ),
@@ -329,6 +395,35 @@ class _RailTrackTimelineSliverState extends State<RailTrackTimelineSliver>
                 markerArrived: arrived,
               ),
           };
+
+          final gapOwner =
+              item is RailStationItem ? item.revealedByGapAfter : null;
+          if (gapOwner != null) {
+            final gapCtl = _gapControllers[gapOwner];
+            final anim = gapCtl ?? const AlwaysStoppedAnimation<double>(1.0);
+            return AnimatedBuilder(
+              animation: anim,
+              builder: (context, inner) {
+                if (anim.value >= 0.999) return inner!;
+                final raw = anim.value.clamp(0.0, 1.0);
+                final isClosing = _collapsingGaps.contains(gapOwner);
+                final t = isClosing
+                    ? Curves.easeInCubic.transform(raw)
+                    : Curves.easeOutCubic.transform(raw);
+                return ClipRect(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: t.clamp(0.001, 1.0),
+                    child: Opacity(
+                      opacity: t.clamp(0.0, 1.0),
+                      child: inner,
+                    ),
+                  ),
+                );
+              },
+              child: child,
+            );
+          }
 
           return AnimationConfiguration.staggeredList(
             position: position,

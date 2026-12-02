@@ -402,8 +402,8 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
       trainName: journey?.trainName ?? train?.name ?? 'Fetching live status…',
       originName: train?.fromName ?? journey?.origin.name ?? '',
       destinationName: train?.toName ?? journey?.destination.name ?? '',
-      // LIVE badge active whenever tracking state is ready.
-      live: state is TrackingReady,
+      // LIVE badge active only when a real live running-status fix arrived.
+      live: state is TrackingReady && state.live,
       days: _days,
       selectedDay: _selectedDay,
       onSelectDay: (i) => setState(() => _selectedDay = i),
@@ -549,6 +549,18 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
             ),
           ),
           SliverToBoxAdapter(child: _OfflineNotice(trainKey: _trainKey)),
+          if (state.liveStatusNotice != null)
+            SliverToBoxAdapter(
+              child: OfflineNoticeCard(
+                icon: Icons.cloud_off_rounded,
+                message: state.liveStatusNotice!,
+                actionLabel: 'Retry',
+                onAction: () {
+                  Haptics.tap();
+                  controller.refresh();
+                },
+              ),
+            ),
           SliverToBoxAdapter(child: _sectionLabel(state)),
           // NO HORIZONTAL PADDING HERE — the rows are full-bleed on purpose.
           //
@@ -600,9 +612,10 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
     final label = passThrough > 0
         ? '${stations.length - passThrough} STOPS · $passThrough PASSED'
         : '${stations.length} STATIONS';
+    final prefix = state.notStarted ? 'SCHEDULED ROUTE' : 'LIVE TIMELINE';
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
-      child: Text('LIVE TIMELINE · $label', style: AppText.overline),
+      child: Text('$prefix · $label', style: AppText.overline),
     );
   }
 

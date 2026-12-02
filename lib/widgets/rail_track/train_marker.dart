@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_colors.dart';
 import '../../theme/glass_theme.dart';
+import '../my_train_logo.dart';
 import '../pulse_ring.dart';
 import 'rail_track_layout.dart';
 
@@ -58,35 +59,29 @@ class TrainMarker extends StatelessWidget {
   }
 
   Widget _core() {
-    return Container(
-      width: coreSize,
-      height: coreSize,
-      decoration: BoxDecoration(
-        gradient: GlassTheme.accent,
-        shape: BoxShape.circle,
-        // A solid rim on arrival, a soft translucent one in transit: the state
-        // is legible without relying on the pulse having been noticed, and
-        // without relying on hue (Requirement 11.5).
-        border: Border.all(
-          color: arrived
-              ? Colors.white
-              : Colors.white.withValues(alpha: 0.28),
-          width: arrived ? 2.5 : 1.5,
+    if (arrived) {
+      return Container(
+        width: coreSize,
+        height: coreSize,
+        decoration: BoxDecoration(
+          gradient: GlassTheme.accent,
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 2.5),
+          boxShadow: AppColors.glow(
+            AppColors.accent,
+            opacity: 0.55,
+            blur: 10,
+          ),
         ),
-        boxShadow: AppColors.glow(
-          AppColors.accent,
-          opacity: arrived ? 0.55 : 0.75,
-          blur: arrived ? 10 : 16,
+        child: const Center(
+          child: Icon(Icons.flag_rounded, size: 17, color: Colors.white),
         ),
-      ),
-      child: Center(
-        child: Icon(
-          arrived ? Icons.flag_rounded : Icons.train_rounded,
-          size: 17,
-          color: Colors.white,
-        ),
-      ),
-    );
+      );
+    }
+
+    // Live My Train app logo badge (32x32) sitting astride the rails inside the
+    // 44px PulseRing without clipping.
+    return const MyTrainLogoMark(size: 32, showRim: true, showGlow: true);
   }
 }
 

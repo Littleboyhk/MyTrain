@@ -987,26 +987,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _topBar(GlassTheme g) {
     return Row(
       children: [
-        GlassSurface(
-          radius: 14,
-          blur: 18,
-          compact: true,
-          padding: const EdgeInsets.all(4),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: g.isDark ? 0.18 : 0.55),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: GlassTheme.accentViolet.withValues(
+                  alpha: g.isDark ? 0.30 : 0.20,
+                ),
+                blurRadius: 16,
+                spreadRadius: -2,
+              ),
+            ],
+          ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(11),
             child: kIsWeb
                 ? Image.network(
                     'icons/Icon-192.png',
-                    width: 34,
-                    height: 34,
+                    width: 38,
+                    height: 38,
                     fit: BoxFit.cover,
                     errorBuilder: (context, error, stackTrace) =>
                         _fallbackIcon(),
                   )
                 : Image.asset(
                     'assets/branding/Icon-192.png',
-                    width: 34,
-                    height: 34,
+                    width: 38,
+                    height: 38,
                     fit: BoxFit.cover,
                     errorBuilder: (context, error, stackTrace) =>
                         _fallbackIcon(),
@@ -1262,46 +1274,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// and a glow radiating from the tap point — plus the [GlassQuality] fallback
   /// that drops blur automatically on devices that can't keep up.
   Widget _searchTrainsButton(GlassTheme g) {
-    return GlassSurface(
-      radius: 999,
-      blur: 16,
-      padding: const EdgeInsets.all(3.5),
-      child: LiquidGlassButton(
-        onPressed: _runRouteSearch,
-        expand: true,
-        cornerRadius: 999,
-        gradient: const LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [
-            Color(0xFF8B5CF6), // Vibrant Violet
-            Color(0xFF6366F1), // Electric Indigo
-          ],
-        ),
-        glowColor: const Color(0xFF8B5CF6),
-        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 16),
-        semanticLabel: L10n.of(context).searchTrains,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.search_rounded,
-              size: 19,
+    return LiquidGlassButton(
+      onPressed: _runRouteSearch,
+      expand: true,
+      cornerRadius: 999,
+      gradient: const LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          Color(0xFF8B5CF6), // Vibrant Violet
+          Color(0xFF6366F1), // Electric Indigo
+        ],
+      ),
+      glowColor: const Color(0xFF8B5CF6),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+      semanticLabel: L10n.of(context).searchTrains,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.search_rounded,
+            size: 19,
+            color: Colors.white,
+          ),
+          const SizedBox(width: 8),
+          Text(
+            L10n.of(context).searchTrains,
+            style: const TextStyle(
               color: Colors.white,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.3,
             ),
-            const SizedBox(width: 8),
-            Text(
-              L10n.of(context).searchTrains,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.3,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1796,7 +1803,11 @@ class _SearchBarState extends State<_SearchBar> {
                   ),
                   decoration: InputDecoration(
                     isCollapsed: true,
+                    filled: false,
+                    fillColor: Colors.transparent,
                     border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
                     // Empty hint => fall back to the generic localized hint.
                     hintText: widget.hint.isEmpty
                         ? L10n.of(context).hintSearchAny

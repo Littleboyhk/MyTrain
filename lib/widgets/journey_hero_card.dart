@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../models/delay_status.dart';
 import '../models/tracking_state.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/glass_theme.dart';
 import '../theme/motion.dart';
@@ -8,6 +10,7 @@ import '../utils/formatters.dart';
 import 'animated_counter.dart';
 import 'delay_chip.dart';
 import 'glass_surface.dart';
+import 'my_train_logo.dart';
 import 'progress_path_painter.dart';
 
 /// The signature "journey progress" card: current → next station with an
@@ -27,7 +30,8 @@ class JourneyHeroCard extends StatelessWidget {
     // next entry is usually a pass-through point, and labelling one "NEXT STOP"
     // named stations the train never halts at.
     final next = state.nextStop;
-    final progress = state.position.segmentProgress;
+    final notStarted = state.notStarted;
+    final progress = notStarted ? 0.0 : state.position.segmentProgress;
     final dest = state.journey.destination;
 
     final TextStyle unitStyle = TextStyle(
@@ -68,10 +72,12 @@ class JourneyHeroCard extends StatelessWidget {
                   // section label; the running status is the content.
                   Flexible(
                     child: Text(
-                      'EN ROUTE',
+                      notStarted ? 'NOT STARTED' : 'EN ROUTE',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.overline.copyWith(color: g.textSecondary),
+                      style: AppText.overline.copyWith(
+                        color: notStarted ? AppColors.info : g.textSecondary,
+                      ),
                     ),
                   ),
                   if (sourceLabel != null) ...[
@@ -102,7 +108,9 @@ class JourneyHeroCard extends StatelessWidget {
                   ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: c.maxWidth * 0.55),
                     child: DelayChip(
-                      status: state.position.status,
+                      status: notStarted
+                          ? DelayStatus.notStarted
+                          : state.position.status,
                       delayMinutes: state.position.delayMinutes,
                     ),
                   ),
@@ -117,7 +125,7 @@ class JourneyHeroCard extends StatelessWidget {
                 Expanded(
                   child: _endpoint(
                     context,
-                    label: 'DEPARTED',
+                    label: notStarted ? 'STARTS FROM' : 'DEPARTED',
                     code: from.code,
                     name: from.name,
                     time: from.scheduledDeparture,
@@ -128,7 +136,7 @@ class JourneyHeroCard extends StatelessWidget {
                 Expanded(
                   child: _endpoint(
                     context,
-                    label: 'NEXT STOP',
+                    label: notStarted ? 'FIRST STOP' : 'NEXT STOP',
                     code: next.code,
                     name: next.name,
                     time: next.scheduledArrival,
@@ -144,7 +152,7 @@ class JourneyHeroCard extends StatelessWidget {
                 builder: (context, constraints) {
                   final size = Size(constraints.maxWidth, 76);
                   return TweenAnimationBuilder<double>(
-                    key: ValueKey(state.position.fromIndex),
+                    key: ValueKey('${notStarted}_${state.position.fromIndex}'),
                     tween: Tween<double>(begin: 0, end: progress),
                     duration: Motion.trainGlide,
                     curve: Motion.glide,
@@ -202,20 +210,36 @@ class JourneyHeroCard extends StatelessWidget {
                   ),
                   Expanded(
                     child: _metric(
-                      value: Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          AnimatedCounter(
-                            value: state.etaNextStopMinutes.toDouble(),
-                            decimals: 0,
-                            style: AppText.bigNumeral.copyWith(color: g.textPrimary),
-                          ),
-                          const SizedBox(width: 4),
-                          Text('min', style: unitStyle),
-                        ],
-                      ),
-                      caption: 'Estimated travel time',
+                      value: notStarted && from.scheduledDeparture != null
+                          ? FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                Fmt.hhmm(from.scheduledDeparture!),
+                                style: AppText.bigNumeral.copyWith(
+                                  color: g.textPrimary,
+                                  fontSize: 22,
+                                ),
+                              ),
+                            )
+                          : Row(
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                AnimatedCounter(
+                                  value: state.etaNextStopMinutes.toDouble(),
+                                  decimals: 0,
+                                  style: AppText.bigNumeral.copyWith(
+                                    color: g.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Text('min', style: unitStyle),
+                              ],
+                            ),
+                      caption: notStarted && from.scheduledDeparture != null
+                          ? 'Scheduled departure'
+                          : 'Estimated travel time',
                       context: context,
                     ),
                   ),
@@ -351,25 +375,6 @@ class _TrainBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 36,
-      height: 36,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: GlassTheme.accentIndigo.withValues(alpha: 0.4),
-            blurRadius: 12,
-            spreadRadius: 1,
-          ),
-        ],
-      ),
-      child: const Icon(
-        Icons.directions_transit_rounded,
-        size: 20,
-        color: GlassTheme.accentIndigo,
-      ),
-    );
+    return const MyTrainLogoMark(size: 36, showRim: true, showGlow: true);
   }
 }

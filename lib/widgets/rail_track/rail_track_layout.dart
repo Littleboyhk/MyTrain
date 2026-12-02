@@ -272,11 +272,16 @@ class RailStationItem extends RailItem {
     required super.height,
     this.hiddenAfterCount = 0,
     this.hiddenArePassThrough = false,
+    this.revealedByGapAfter,
   });
 
   final int stationIndex;
   final Station station;
   final StationProgress progress;
+
+  /// If this row was revealed out of an expanded gap, the `stationIndex` of the
+  /// owning significant station that toggles this run.
+  final int? revealedByGapAfter;
 
   /// How many collapsible stations sit in the run immediately after this one,
   /// before the next significant station.
@@ -544,7 +549,7 @@ class RailTrackLayout {
         if (pendingHidden.isNotEmpty) {
           if (expandedGaps.contains(lastSignificant)) {
             for (final h in pendingHidden) {
-              rows.add(_Row.station(h));
+              rows.add(_Row.station(h, revealedByGapAfter: lastSignificant));
             }
           } else {
             rows.add(_Row.gap(lastSignificant, List.of(pendingHidden)));
@@ -671,6 +676,7 @@ class RailTrackLayout {
         // decision, so the two rows can never disagree about what they describe.
         // Meaningless when hiddenAfterCount is 0, and unread there.
         hiddenArePassThrough: hasPassThrough,
+        revealedByGapAfter: row.revealedByGapAfter,
       ));
 
       // Insert the divider after this station when the next one crosses a day
@@ -814,14 +820,17 @@ class _Scale {
 
 /// Internal row descriptor: either a station, or a collapsed run.
 class _Row {
-  const _Row.station(this.stationIndex)
+  const _Row.station(this.stationIndex, {this.revealedByGapAfter})
       : gapAfter = -1,
         hidden = const [];
-  const _Row.gap(this.gapAfter, this.hidden) : stationIndex = -1;
+  const _Row.gap(this.gapAfter, this.hidden)
+      : stationIndex = -1,
+        revealedByGapAfter = null;
 
   final int stationIndex;
   final int gapAfter;
   final List<int> hidden;
+  final int? revealedByGapAfter;
 
   bool get isGap => gapAfter >= 0;
 }

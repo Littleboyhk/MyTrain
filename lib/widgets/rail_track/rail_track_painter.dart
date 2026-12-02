@@ -86,20 +86,116 @@ class RailTrackPainter extends CustomPainter {
 
     final cx = size.width / 2;
     final half = RailMetrics.barWidth / 2;
+    final rect = Rect.fromLTRB(cx - half, top, cx + half, bottom);
+    final isLightBar = barColor.computeLuminance() > 0.14;
 
     // Butt ends, not rounded: consecutive rows must read as one continuous rail
     // down the whole route. They overlap by [seamBleed] rather than abutting
     // exactly, because exact abutment on fractional row heights antialiases into
     // a visible hairline — see [seamBleed].
+    //
+    // Paint a single rect with `paint.color = barColor` and a horizontal steel
+    // twin-rail gradient shader so the track shows crisp metallic outer rails
+    // framing a deep recessed sleeper channel while preserving unit/seam tests.
+    final railShader = LinearGradient(
+      begin: Alignment.centerLeft,
+      end: Alignment.centerRight,
+      colors: isLightBar
+          ? const [
+              Color(0xFF1F4F6E),
+              Color(0xFF4C91BC),
+              Color(0xFF286082),
+              Color(0xFF1A4663),
+              Color(0xFF286082),
+              Color(0xFF4C91BC),
+              Color(0xFF1F4F6E),
+            ]
+          : const [
+              Color(0xFF1E4C6A),
+              Color(0xFF6CB7E5),
+              Color(0xFF24597B),
+              Color(0xFF1A4666),
+              Color(0xFF24597B),
+              Color(0xFF6CB7E5),
+              Color(0xFF1E4C6A),
+            ],
+      stops: const [0.0, 0.17, 0.32, 0.5, 0.68, 0.83, 1.0],
+    ).createShader(rect);
+
     canvas.drawRect(
-      Rect.fromLTRB(cx - half, top, cx + half, bottom),
-      Paint()..color = barColor,
+      rect,
+      Paint()
+        ..color = barColor
+        ..shader = railShader,
     );
   }
 
   @override
   bool shouldRepaint(RailTrackPainter old) {
     return old.barColor != barColor ||
+        old.startY != startY ||
+        old.endY != endY;
+  }
+}
+
+/// Subtle track-space horizontal railway sleepers painted inside the recessed
+/// center channel between the twin metallic rails.
+class _RailTieOverlayPainter extends CustomPainter {
+  const _RailTieOverlayPainter({
+    required this.tieColor,
+    required this.rowTop,
+    required this.startY,
+    this.endY,
+  });
+
+  final Color tieColor;
+  final double rowTop;
+  final double startY;
+  final double? endY;
+
+  static const double _pitch = 10.0;
+  static const double _tieHeight = 2.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final realTop = startY;
+    final realBottom = endY ?? size.height;
+    if (realBottom - realTop <= 0) return;
+
+    final top = startY == 0 ? realTop - RailTrackPainter.seamBleed : realTop;
+    final bottom =
+        endY == null ? realBottom + RailTrackPainter.seamBleed : realBottom;
+
+    final cx = size.width / 2;
+    const channelHalf = 2.1;
+    final tiePaint = Paint()..color = tieColor;
+
+    canvas.save();
+    canvas.clipRect(
+      Rect.fromLTRB(cx - channelHalf, top, cx + channelHalf, bottom),
+    );
+
+    final firstTrackY = ((rowTop + top) / _pitch).floorToDouble() * _pitch;
+    for (var gy = firstTrackY; gy <= rowTop + bottom + _pitch; gy += _pitch) {
+      final ly = gy - rowTop;
+      canvas.drawRect(
+        Rect.fromLTRB(
+          cx - channelHalf,
+          ly - _tieHeight / 2,
+          cx + channelHalf,
+          ly + _tieHeight / 2,
+        ),
+        tiePaint,
+      );
+    }
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_RailTieOverlayPainter old) {
+    return old.tieColor != tieColor ||
+        old.rowTop != rowTop ||
         old.startY != startY ||
         old.endY != endY;
   }
@@ -116,21 +212,40 @@ class RailTrackPaint extends StatelessWidget {
     super.key,
     this.startY = 0,
     this.endY,
+    this.rowTop = 0,
   });
 
   final double startY;
   final double? endY;
+  final double rowTop;
 
   @override
   Widget build(BuildContext context) {
+    final barColor = context.glass.railBar;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tieColor = isDark
+        ? const Color(0xFF397DA7)
+        : const Color(0xFF3B7CA5);
     return ExcludeSemantics(
-      child: CustomPaint(
-        painter: RailTrackPainter(
-          barColor: context.glass.railBar,
-          startY: startY,
-          endY: endY,
-        ),
-        child: const SizedBox.expand(),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CustomPaint(
+            painter: RailTrackPainter(
+              barColor: barColor,
+              startY: startY,
+              endY: endY,
+            ),
+          ),
+          CustomPaint(
+            painter: _RailTieOverlayPainter(
+              tieColor: tieColor,
+              rowTop: rowTop,
+              startY: startY,
+              endY: endY,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -150,15 +265,42 @@ class RailStationDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final g = context.glass;
     final d = minor ? RailMetrics.dotSize * 0.68 : RailMetrics.dotSize;
     return ExcludeSemantics(
       child: Container(
         width: d,
         height: d,
         decoration: BoxDecoration(
-          color: context.glass.railDot,
+          color: g.railDot,
           shape: BoxShape.circle,
+          border: minor
+              ? null
+              : Border.all(
+                  color: g.railBar,
+                  width: 1.8,
+                ),
+          boxShadow: minor
+              ? null
+              : [
+                  BoxShadow(
+                    color: g.railDot.withValues(alpha: 0.45),
+                    blurRadius: 6,
+                  ),
+                ],
         ),
+        child: minor
+            ? null
+            : Center(
+                child: Container(
+                  width: d * 0.34,
+                  height: d * 0.34,
+                  decoration: BoxDecoration(
+                    color: g.isDark ? Colors.white : g.railDot,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
       ),
     );
   }

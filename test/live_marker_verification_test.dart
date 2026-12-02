@@ -41,6 +41,7 @@ import 'package:my_train/data/tracking_controller.dart';
 import 'package:my_train/models/delay_status.dart';
 import 'package:my_train/models/journey.dart';
 import 'package:my_train/models/live_position.dart';
+import 'package:my_train/models/station.dart';
 import 'package:my_train/models/tracking_state.dart';
 import 'package:my_train/theme/glass_theme.dart';
 import 'package:my_train/widgets/rail_track/rail_gap_row.dart';
@@ -524,5 +525,151 @@ void main() {
       expect(find.byType(TrainMarker), findsNothing,
           reason: 'a default fromIndex must not be drawn as a position');
     }, skip: live16525 == null);
+  });
+
+  group('cabin code fallback and not-started feed detection', () {
+    test(
+        'resolveFromStoppages places 16525 at last observed stoppage when '
+        'currentStationCode is an intermediate cabin omitted from route', () {
+      final live = liveStatusFromRailkitTrack({
+        'trainNo': '16525',
+        'trainName': 'CAPE SBC EXPRESS',
+        'date': '02-Dec-2026',
+        'statusNote': 'Departed from JOLARPETTAI A(JTJA) at 03:31 03-Dec',
+        'currentStationCode': 'JTJA',
+        'timeline': [
+          {
+            'type': 'stoppage',
+            'status': 'passed',
+            'stationCode': 'CAPE',
+            'stationName': 'Kanniyakumari',
+            'arrival': {'scheduled': 'SRC', 'actual': 'SRC', 'delay': ''},
+            'departure': {
+              'scheduled': '10:10 02-Dec',
+              'actual': '10:10 02-Dec',
+              'delay': 'On Time',
+            },
+          },
+          {
+            'type': 'stoppage',
+            'status': 'passed',
+            'stationCode': 'TPT',
+            'stationName': 'Tirupattur Jn',
+            'arrival': {
+              'scheduled': '03:15 03-Dec',
+              'actual': '03:17 03-Dec',
+              'delay': '2 Min',
+            },
+            'departure': {
+              'scheduled': '03:17 03-Dec',
+              'actual': '03:19 03-Dec',
+              'delay': '2 Min',
+            },
+          },
+          {
+            'type': 'intermediate',
+            'status': 'current',
+            'stationCode': 'JTJA',
+            'stationName': 'JOLARPETTAI A',
+          },
+          {
+            'type': 'stoppage',
+            'status': 'upcoming',
+            'stationCode': 'JTJ',
+            'stationName': 'Jolarpettai Jn',
+            'arrival': {
+              'scheduled': '03:45 03-Dec',
+              'actual': '03:45 03-Dec*',
+              'delay': 'On Time',
+            },
+            'departure': {
+              'scheduled': '03:47 03-Dec',
+              'actual': '03:47 03-Dec*',
+              'delay': 'On Time',
+            },
+          },
+        ],
+      })!;
+
+      final stations = <Station>[
+        Station(code: 'CAPE', name: 'Kanniyakumari', distanceFromOriginKm: 0),
+        Station(code: 'NCJ', name: 'Nagercoil Jn', distanceFromOriginKm: 15.5),
+        Station(code: 'TPT', name: 'Tirupattur Jn', distanceFromOriginKm: 750),
+        Station(code: 'JTJ', name: 'Jolarpettai Jn', distanceFromOriginKm: 758),
+      ];
+
+      expect(live.started, isTrue);
+      final direct =
+          PositionResolution.resolve(stations, live.currentStationCode);
+      expect(direct.resolved, isFalse,
+          reason: 'cabin code JTJA is absent from RailRadar route');
+
+      final fallback =
+          PositionResolution.resolveFromStoppages(stations, live.stationStatus);
+      expect(fallback.resolved, isTrue);
+      expect(fallback.live, isTrue);
+      expect(fallback.index, 2);
+      expect(fallback.code, 'TPT');
+    });
+
+    test('liveStatusFromRailkitTrack marks un-departed trains not started', () {
+      final yetToStart = liveStatusFromRailkitTrack({
+        'trainNo': '16525',
+        'statusNote': 'Yet to start from its source',
+        'currentStationCode': '',
+        'timeline': [
+          {
+            'type': 'stoppage',
+            'status': 'upcoming',
+            'stationCode': 'CAPE',
+            'stationName': 'Kanniyakumari',
+            'arrival': {'scheduled': 'SRC', 'actual': 'SRC', 'delay': ''},
+            'departure': {
+              'scheduled': '10:10 04-Dec',
+              'actual': '10:10 04-Dec*',
+              'delay': 'On Time',
+            },
+          },
+        ],
+      })!;
+      expect(yetToStart.started, isFalse);
+
+      final originEcho = liveStatusFromRailkitTrack({
+        'trainNo': '12951',
+        'date': '12-Aug-2026',
+        'statusNote': '',
+        'timeline': [
+          {
+            'type': 'stoppage',
+            'status': 'current',
+            'stationCode': 'MMCT',
+            'stationName': 'Mumbai Central',
+            'arrival': {'scheduled': 'SRC', 'actual': 'SRC', 'delay': ''},
+            'departure': {
+              'scheduled': '17:00 12-Aug',
+              'actual': '17:00 12-Aug*',
+              'delay': 'On Time',
+            },
+          },
+          {
+            'type': 'stoppage',
+            'status': 'upcoming',
+            'stationCode': 'BVI',
+            'stationName': 'Borivali',
+            'arrival': {
+              'scheduled': '17:20 12-Aug',
+              'actual': '17:20 12-Aug*',
+              'delay': 'On Time',
+            },
+            'departure': {
+              'scheduled': '17:22 12-Aug',
+              'actual': '17:22 12-Aug*',
+              'delay': 'On Time',
+            },
+          },
+        ],
+      })!;
+      expect(originEcho.started, isFalse);
+    });
   });
 }

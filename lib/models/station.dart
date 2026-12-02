@@ -117,6 +117,27 @@ class Station {
     );
   }
 
+  /// Copy with scheduled arrival/departure shifted by [delta], used to anchor a
+  /// route's generic today-based clock times onto the selected journey date.
+  Station withDateShift(Duration delta) {
+    if (delta == Duration.zero) return this;
+    return Station(
+      code: code,
+      name: name,
+      distanceFromOriginKm: distanceFromOriginKm,
+      scheduledArrival: scheduledArrival?.add(delta),
+      scheduledDeparture: scheduledDeparture?.add(delta),
+      platform: platform,
+      delayMinutes: delayMinutes,
+      note: note,
+      isHalt: isHalt,
+      haltMinutes: haltMinutes,
+      isPassThrough: isPassThrough,
+      live: live,
+      location: location,
+    );
+  }
+
   bool get hasDelay => delayMinutes > 0;
 
   /// A brief 1-minute stop. These are collapsed out of the default timeline

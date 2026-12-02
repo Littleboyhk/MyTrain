@@ -265,5 +265,69 @@ void main() {
     expect(chip.left, greaterThan(card.width * 0.35),
         reason: 'the Spacer branch must still push the chip to the trailing edge');
   });
+
+  group('not started hero card state', () {
+    TrackingReady notStartedState() => TrackingReady(
+          journey: Journey(
+            trainNumber: '16525',
+            trainName: 'KSR Bengaluru Express',
+            stations: [
+              _st('CAPE', 'Kanniyakumari', 0),
+              _st('NCJ', 'Nagercoil Jn', 15.5),
+              _st('SBC', 'KSR Bengaluru', 956),
+            ],
+          ),
+          position: LivePosition(
+            fromIndex: 0,
+            segmentProgress: 0,
+            status: DelayStatus.notStarted,
+            delayMinutes: 0,
+            updatedAt: DateTime(2026, 8, 12, 4, 0),
+          ),
+          live: false,
+          notStarted: true,
+        );
+
+    testWidgets('shows NOT STARTED labels and scheduled departure',
+        (tester) async {
+      tester.view.physicalSize = const Size(393, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        _harness(notStartedState(), 'Timetable Schedule', 1.0),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      tester.takeException();
+
+      expect(find.text('NOT STARTED'), findsOneWidget);
+      expect(find.text('Not started'), findsOneWidget);
+      expect(find.text('STARTS FROM'), findsOneWidget);
+      expect(find.text('FIRST STOP'), findsOneWidget);
+      expect(find.text('Scheduled departure'), findsOneWidget);
+      expect(find.text('EN ROUTE'), findsNothing);
+      expect(find.text('DEPARTED'), findsNothing);
+    });
+
+    for (final d in devices) {
+      testWidgets('fits ${d.name} (${d.w} dp) header without overflow',
+          (tester) async {
+        tester.view.physicalSize = Size(d.w, 1600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          _harness(notStartedState(), 'Timetable Schedule', 1.5),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        tester.takeException();
+
+        final card = tester.getRect(find.byType(JourneyHeroCard));
+        final chip = tester.getRect(find.byType(DelayChip));
+        expect(chip.right, lessThanOrEqualTo(card.right + 0.5));
+        expect(chip.width, lessThanOrEqualTo(card.width * 0.55 + 0.5));
+      });
+    }
+  });
 }
 

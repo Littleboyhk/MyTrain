@@ -465,40 +465,35 @@ class _MetroSearchSectionState extends ConsumerState<MetroSearchSection> {
   }
 
   Widget _findMetroButton(GlassTheme g, MetroCity city) {
-    return GlassSurface(
-      radius: 999,
-      blur: 16,
-      padding: const EdgeInsets.all(3.5),
-      child: LiquidGlassButton(
-        onPressed: () => _runSearch(city),
-        expand: true,
-        cornerRadius: 999,
-        gradient: const LinearGradient(
-          colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
-        ),
-        glowColor: const Color(0xFF8B5CF6),
-        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 16),
-        semanticLabel: 'Find Metro',
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.subway_rounded, size: 18, color: Colors.white),
-            SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                'Find Metro',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
-                ),
+    return LiquidGlassButton(
+      onPressed: () => _runSearch(city),
+      expand: true,
+      cornerRadius: 999,
+      gradient: const LinearGradient(
+        colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
+      ),
+      glowColor: const Color(0xFF8B5CF6),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+      semanticLabel: 'Find Metro',
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.subway_rounded, size: 18, color: Colors.white),
+          SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              'Find Metro',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

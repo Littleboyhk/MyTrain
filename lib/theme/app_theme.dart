@@ -47,8 +47,8 @@ class AppTheme {
         space: 1,
       ),
       inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: p.surfaceHint,
+        filled: false,
+        fillColor: Colors.transparent,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 14,
@@ -58,14 +58,6 @@ class AppTheme {
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide(color: p.lineMuted),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: p.lineMuted),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: AppColors.accent, width: 1.5),
         ),
       ),
       dialogTheme: DialogThemeData(

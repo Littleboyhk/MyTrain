@@ -204,70 +204,94 @@ function httpError(
   }
 }
 
-/// One authenticated GET against the RailKit REST API with multi-key failover.
-async function request(path: string): Promise<unknown> {
+/// Official RailKit SDK module loaded lazily so pure tests need no permissions.
+// deno-lint-ignore no-explicit-any
+type RailKitSdk = any;
+let _sdkPromise: Promise<RailKitSdk> | null = null;
+
+function loadSdk(): Promise<RailKitSdk> {
+  if (!_sdkPromise) {
+    _sdkPromise = import("npm:railkit@6.0.5");
+  }
+  return _sdkPromise;
+}
+
+function isRetryableAuthOrQuota(code: RailKitCode): boolean {
+  return code === "quota_exceeded" || code === "invalid_key" ||
+    code === "inactive_key";
+}
+
+/// Invoke an official `npm:railkit` SDK method with multi-key failover so
+/// Free-tier and paid accounts receive required SDK signature headers.
+async function sdkCall(
+  invoke: (sdk: RailKitSdk) => Promise<unknown>,
+): Promise<unknown> {
   ensureConfigured();
+  const sdk = await loadSdk();
   const attempts = Math.max(1, _apiKeys.length);
   let lastErr: RailKitError | null = null;
 
   for (let i = 0; i < attempts; i++) {
     const currentKey = getNextApiKey();
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    sdk.configure(currentKey);
 
-    let res: Response;
+    let payload: unknown;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      res = await fetch(`${RAILKIT_BASE_URL}${path}`, {
-        method: "GET",
-        headers: {
-          "x-api-key": currentKey,
-          "accept": "application/json",
-        },
-        signal: controller.signal,
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new RailKitError(
+                "unknown",
+                `RailKit request timed out after ${REQUEST_TIMEOUT_MS}ms`,
+                502,
+              ),
+            ),
+          REQUEST_TIMEOUT_MS,
+        );
       });
+      payload = await Promise.race([invoke(sdk), timeoutPromise]);
     } catch (err) {
-      clearTimeout(timer);
-      const aborted = (err as Error)?.name === "AbortError";
-      lastErr = new RailKitError(
-        "unknown",
-        aborted
-          ? `RailKit request timed out after ${REQUEST_TIMEOUT_MS}ms`
-          : `RailKit request failed: ${String(err)}`,
-        502,
-      );
-      continue;
-    } finally {
-      clearTimeout(timer);
-    }
-
-    const raw = await res.text();
-    let payload: unknown = null;
-    if (raw) {
-      try {
-        payload = JSON.parse(raw);
-      } catch {
-        payload = null;
-      }
-    }
-
-    if (!res.ok) {
-      const err = httpError(res.status, payload, raw);
-      lastErr = err;
-      if (
-        (res.status === 429 || res.status === 401 || res.status === 403) &&
-        i < attempts - 1
-      ) {
+      const mapped = normalizeError(err);
+      lastErr = mapped;
+      if (isRetryableAuthOrQuota(mapped.code) && i < attempts - 1) {
         continue;
       }
-      throw err;
+      throw mapped;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
 
-    if (payload === null) {
+    if (payload === null || payload === undefined) {
       throw new RailKitError(
         "unknown",
         "RailKit returned an empty or unparseable body",
         502,
       );
+    }
+
+    if (typeof payload === "object") {
+      // deno-lint-ignore no-explicit-any
+      const p = payload as any;
+      if (p.success === false) {
+        const msg = String(p.error ?? p.message ?? "RailKit returned success:false");
+        const m = msg.toLowerCase();
+        const statusCode = typeof p.statusCode === "number" ? p.statusCode : 0;
+
+        if (statusCode === 404 || m.includes("not available") || m.includes("not found")) {
+          throw new RailKitError("upstream", msg, 404);
+        }
+
+        const mapped = statusCode >= 400
+          ? httpError(statusCode, p, msg)
+          : normalizeError(new Error(msg));
+        lastErr = mapped;
+        if (isRetryableAuthOrQuota(mapped.code) && i < attempts - 1) {
+          continue;
+        }
+        throw mapped;
+      }
     }
 
     return payload;
@@ -390,18 +414,22 @@ export const railkitPaths = {
 export const rk = {
   /// GET /api/v1/trains/between/:fromStnCode/:toStnCode?date=DD-MM-YYYY
   search: (from: string, to: string, date?: string) =>
-    request(railkitPaths.search(from, to, date)),
+    sdkCall((sdk) =>
+      date
+        ? sdk.searchTrainBetweenStations(from, to, date)
+        : sdk.searchTrainBetweenStations(from, to)
+    ),
 
   /// GET /api/v1/trains/:trainNumber/live/:date
   track: (trainNumber: string, date: string) =>
-    request(railkitPaths.track(trainNumber, date)),
+    sdkCall((sdk) => sdk.trackTrain(trainNumber, date)),
 
   /// GET /api/v1/pnr/:pnr
-  pnr: (pnr: string) => request(railkitPaths.pnr(pnr)),
+  pnr: (pnr: string) => sdkCall((sdk) => sdk.checkPNRStatus(pnr)),
 
   /// GET /api/v1/trains/:trainNumber/info
   trainInfo: (trainNumber: string) =>
-    request(railkitPaths.trainInfo(trainNumber)),
+    sdkCall((sdk) => sdk.getTrainInfo(trainNumber)),
 
   /// GET /api/v1/seats/:trainNo/:fromStnCode/:toStnCode/:date/:coach/:quota
   getAvailability: (
@@ -412,18 +440,13 @@ export const rk = {
     classCode: string,
     quota: string,
   ) =>
-    request(railkitPaths.getAvailability(
-      trainNumber,
-      from,
-      to,
-      date,
-      classCode,
-      quota,
-    )),
+    sdkCall((sdk) =>
+      sdk.getAvailability(trainNumber, from, to, date, classCode, quota)
+    ),
 
   /// GET /api/v1/stations/:stnCode/live?hrs=2|4|8
   liveAtStation: (stationCode: string, hours?: number) =>
-    request(railkitPaths.liveAtStation(stationCode, hours)),
+    sdkCall((sdk) => sdk.liveAtStation(stationCode, hours)),
 
   /// GET /api/v1/fare/:trainNo/:date/:fromStation/:toStation/:class/:quota
   fareLookup: (
@@ -434,58 +457,59 @@ export const rk = {
     classCode = "SL",
     quota = "GN",
   ) =>
-    request(railkitPaths.fareLookup(
-      trainNumber,
-      from,
-      to,
-      date,
-      classCode,
-      quota,
-    )),
+    sdkCall((sdk) =>
+      sdk.fareLookup(trainNumber, from, to, date, classCode, quota)
+    ),
 
   /// GET /api/v1/trains/:trainNo/history/:journeyDate
   trainHistory: (trainNumber: string, date: string) =>
-    request(railkitPaths.trainHistory(trainNumber, date)),
+    sdkCall((sdk) => sdk.getTrainHistory(trainNumber, date)),
 
   /// GET /api/v1/trains/cancelled
-  cancelList: () => request(railkitPaths.cancelList()),
+  cancelList: () => sdkCall((sdk) => sdk.cancelList()),
 
   /// GET /api/v2/trains/:trainNumber/live/:date
   trackV2: (trainNumber: string, date: string) =>
-    request(railkitPaths.trackV2(trainNumber, date)),
+    sdkCall((sdk) => sdk.trackTrainV2(trainNumber, date)),
 
   /// GET /api/v1/trains/:trainNo/delays
   trainDelays: (trainNumber: string) =>
-    request(railkitPaths.trainDelays(trainNumber)),
+    sdkCall((sdk) => sdk.getTrainDelays(trainNumber)),
 
   /// GET /api/v1/trains/live-map (Scale plan)
-  liveTrainMap: () => request(railkitPaths.liveTrainMap()),
+  liveTrainMap: () => sdkCall((sdk) => sdk.getLiveTrainMap()),
 
   /// GET /api/v1/stations/:stationCode/timetable?date=DD-MM-YYYY
   stationTimetable: (stationCode: string, date?: string) =>
-    request(railkitPaths.stationTimetable(stationCode, date)),
+    sdkCall((sdk) =>
+      date
+        ? sdk.trainTimetableAtStation(stationCode, date)
+        : sdk.trainTimetableAtStation(stationCode)
+    ),
 
   /// GET /api/v1/stations/:stationCode
   stationByCode: (stationCode: string) =>
-    request(railkitPaths.stationByCode(stationCode)),
+    sdkCall((sdk) => sdk.stationByCode(stationCode)),
 
   /// GET /api/v1/stations/:stationCode/amenities
   stationAmenities: (stationCode: string) =>
-    request(railkitPaths.stationAmenities(stationCode)),
+    sdkCall((sdk) => sdk.stationAmenities(stationCode)),
 
   /// GET /api/v1/stations/search?name=...
-  stationsByName: (name: string) => request(railkitPaths.stationsByName(name)),
+  stationsByName: (name: string) =>
+    sdkCall((sdk) => sdk.stationsByName(name)),
 
   /// GET /api/v1/stations/route/:fromStationCode/:toStationCode
   stationRoutes: (fromCode: string, toCode: string) =>
-    request(railkitPaths.stationRoutes(fromCode, toCode)),
+    sdkCall((sdk) => sdk.stationRoutes(fromCode, toCode)),
 
   /// GET /api/v1/trains/:trainNumber
   trainByNumber: (trainNumber: string) =>
-    request(railkitPaths.trainByNumber(trainNumber)),
+    sdkCall((sdk) => sdk.trainByNumber(trainNumber)),
 
   /// GET /api/v1/trains/search?name=...
-  trainsByName: (name: string) => request(railkitPaths.trainsByName(name)),
+  trainsByName: (name: string) =>
+    sdkCall((sdk) => sdk.trainsByName(name)),
 };
 
 /// RailKit resolves (HTTP 200) with `{success:false, error:"..."}` instead of
@@ -608,6 +632,12 @@ export function railkitMonthlyLimit(): number {
 /// that has to be remembered when the limit moves.
 export function railkitWarnAt(): number {
   return Math.max(1, Math.floor(railkitMonthlyLimit() * 0.9));
+}
+
+/// Use a 3-minute cache window for live tracking on small/free monthly plans
+/// (limit <= 100) so polling does not exhaust all 50 monthly calls in 25 min.
+export function trackTtlForBudget(): number {
+  return railkitMonthlyLimit() <= 100 ? 180 : TTL.track;
 }
 
 /// Test-only: forget the cached value so a test can vary the env var.

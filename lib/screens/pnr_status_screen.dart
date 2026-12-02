@@ -299,7 +299,11 @@ class _InputCard extends StatelessWidget {
                     ),
                     cursorColor: AppColors.accent,
                     decoration: InputDecoration(
+                      filled: false,
+                      fillColor: Colors.transparent,
                       border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
                       hintText: L10n.of(context).pnrHint,
                       hintStyle: AppText.label.copyWith(
                         color: AppColors.textMuted,
@@ -322,49 +326,44 @@ class _InputCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          GlassSurface(
-            radius: 999,
-            blur: 16,
-            padding: const EdgeInsets.all(3.5),
-            child: LiquidGlassButton(
-              onPressed: isValid ? onSubmit : null,
-              enabled: isValid,
-              expand: true,
-              cornerRadius: 999,
-              gradient: isValid
-                  ? const LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [
-                        Color(0xFF8B5CF6), // Vibrant Violet
-                        Color(0xFF6366F1), // Electric Indigo
-                      ],
-                    )
-                  : null,
-              glowColor: const Color(0xFF8B5CF6),
-              padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 16),
-              semanticLabel: L10n.of(context).pnrCheckCta,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.search_rounded,
-                    size: 19,
+          LiquidGlassButton(
+            onPressed: isValid ? onSubmit : null,
+            enabled: isValid,
+            expand: true,
+            cornerRadius: 999,
+            gradient: isValid
+                ? const LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [
+                      Color(0xFF8B5CF6), // Vibrant Violet
+                      Color(0xFF6366F1), // Electric Indigo
+                    ],
+                  )
+                : null,
+            glowColor: const Color(0xFF8B5CF6),
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+            semanticLabel: L10n.of(context).pnrCheckCta,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.search_rounded,
+                  size: 19,
+                  color: isValid ? Colors.white : AppColors.textMuted,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  L10n.of(context).pnrCheckCta,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.3,
                     color: isValid ? Colors.white : AppColors.textMuted,
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    L10n.of(context).pnrCheckCta,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.3,
-                      color: isValid ? Colors.white : AppColors.textMuted,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],

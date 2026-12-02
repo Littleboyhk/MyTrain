@@ -109,6 +109,41 @@ class PositionResolution {
         stations.indexWhere((s) => s.code.trim().toUpperCase() == code);
     return PositionResolution._(i, code);
   }
+
+  /// Fallback when `currentStationCode` is an intermediate cabin omitted from
+  /// [stations] (for instance `JTJA` absent from RailRadar's 16525 route):
+  /// place the train at the latest observed `current` or `passed` stoppage.
+  static PositionResolution resolveFromStoppages(
+    List<Station> stations,
+    Map<String, StationLiveStatus> stationStatus,
+  ) {
+    if (stationStatus.isEmpty) {
+      return const PositionResolution._(-1, null);
+    }
+    var currentIdx = -1;
+    String? currentCode;
+    var passedIdx = -1;
+    String? passedCode;
+    for (var i = 0; i < stations.length; i++) {
+      final code = stations[i].code.trim().toUpperCase();
+      final status = stationStatus[code];
+      if (status == null) continue;
+      if (status.stage == StationLiveStage.current) {
+        currentIdx = i;
+        currentCode = code;
+      } else if (status.stage == StationLiveStage.passed) {
+        passedIdx = i;
+        passedCode = code;
+      }
+    }
+    if (currentIdx >= 0) {
+      return PositionResolution._(currentIdx, currentCode);
+    }
+    if (passedIdx >= 0) {
+      return PositionResolution._(passedIdx, passedCode);
+    }
+    return const PositionResolution._(-1, null);
+  }
 }
 
 class TrackingController extends Notifier<TrackingState> {
@@ -131,8 +166,19 @@ class TrackingController extends Notifier<TrackingState> {
   /// [TrainNameSource.unverified] until a route loads.
   TrainNameSource _routeNameSource = TrainNameSource.unverified;
 
-  /// Live status refresh cadence (optimized 30s polling for Enterprise tier).
+  /// Live status refresh cadence: 30s on paid tiers, stretched to 3m on small
+  /// free-tier allowances (<= 100/month) so quota is not burned on one ride.
   static const Duration _livePoll = Duration(seconds: 30);
+  static const Duration _freeTierPoll = Duration(minutes: 3);
+  Duration _activePollInterval = _livePoll;
+
+  void _schedulePoll(Journey journey) {
+    _poll?.cancel();
+    _poll = Timer.periodic(
+      _activePollInterval,
+      (_) => _applyLiveStatus(journey),
+    );
+  }
 
   /// The journey key the offline tracker is filed under.
   OfflineTrackingKey get _offlineKey =>
@@ -304,9 +350,55 @@ class TrackingController extends Notifier<TrackingState> {
     await _finishRouteLoad(journey, number);
   }
 
+  DateTime? _parseJourneyDate() {
+    final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(arg.date);
+    if (match == null) return null;
+    final y = int.tryParse(match.group(1)!);
+    final m = int.tryParse(match.group(2)!);
+    final d = int.tryParse(match.group(3)!);
+    if (y == null || m == null || d == null) return null;
+    return DateTime(y, m, d);
+  }
+
+  Journey _anchorJourneyToDate(Journey journey) {
+    final targetDate = _parseJourneyDate();
+    if (targetDate == null || journey.stations.isEmpty) return journey;
+    DateTime? anchorClock;
+    for (final s in journey.stations) {
+      anchorClock = s.scheduledDeparture ?? s.scheduledArrival;
+      if (anchorClock != null) break;
+    }
+    if (anchorClock == null) return journey;
+    final originDay =
+        DateTime(anchorClock.year, anchorClock.month, anchorClock.day);
+    final dayDelta = targetDate.difference(originDay).inDays;
+    if (dayDelta == 0) return journey;
+    final shift = Duration(days: dayDelta);
+    return Journey(
+      trainNumber: journey.trainNumber,
+      trainName: journey.trainName,
+      stations: journey.stations.map((s) => s.withDateShift(shift)).toList(),
+      coachPosition: journey.coachPosition,
+    );
+  }
+
+  bool _isScheduleNotStarted(Journey journey) {
+    final now = DateTime.now();
+    final targetDate = _parseJourneyDate();
+    final today = DateTime(now.year, now.month, now.day);
+    if (targetDate != null && targetDate.isAfter(today)) return true;
+    if (journey.stations.isEmpty) return false;
+    final origin = journey.stations.first;
+    final originDep = origin.scheduledDeparture ?? origin.scheduledArrival;
+    if (originDep != null && now.isBefore(originDep)) return true;
+    return false;
+  }
+
   /// Shared tail for both route sources: integrity gate, publish the route,
   /// then overlay live status and start polling.
   Future<void> _finishRouteLoad(Journey journey, String number) async {
+    journey = _anchorJourneyToDate(journey);
+
     // INTEGRITY GATE: reject a route that doesn't belong to this train.
     final problem = validateRouteMatchesTrain(journey, arg.train);
     if (problem != null) {
@@ -322,16 +414,20 @@ class TrackingController extends Notifier<TrackingState> {
       return;
     }
 
+    final initialNotStarted = _isScheduleNotStarted(journey);
     state = TrackingReady(
       journey: journey,
-      position: LivePosition(
-        fromIndex: 0,
-        segmentProgress: 0,
-        status: DelayStatus.onTime,
-        delayMinutes: 0,
-        updatedAt: DateTime.now(),
-      ),
+      position: initialNotStarted
+          ? LivePosition(
+              fromIndex: 0,
+              segmentProgress: 0,
+              status: DelayStatus.notStarted,
+              delayMinutes: 0,
+              updatedAt: DateTime.now(),
+            )
+          : _estimateSchedulePosition(journey),
       source: PositionSource.scheduleOnly,
+      notStarted: initialNotStarted,
     );
 
     // Bank the route for offline use. Deliberately not awaited: caching is a
@@ -339,8 +435,7 @@ class TrackingController extends Notifier<TrackingState> {
     _cacheRoute(journey);
 
     await _applyLiveStatus(journey);
-    _poll?.cancel();
-    _poll = Timer.periodic(_livePoll, (_) => _applyLiveStatus(journey));
+    _schedulePoll(journey);
   }
 
   /// Persist the route so this journey keeps working without a connection.
@@ -406,9 +501,9 @@ class TrackingController extends Notifier<TrackingState> {
   /// real schedule and simply report no live fix.
   Future<void> _applyLiveStatus(Journey? incoming) async {
     if (incoming == null) return;
-    // Reassignable so the coach sequence can be folded in below without a second
-    // request. The parameter itself stays final.
-    var journey = incoming;
+    // Reassignable so the coach sequence and journey-date shift can be folded
+    // in below without extra requests. The parameter itself stays final.
+    var journey = _anchorJourneyToDate(incoming);
 
     final connectivity = ref.read(connectivityProvider.notifier);
 
@@ -422,6 +517,7 @@ class TrackingController extends Notifier<TrackingState> {
 
     RailkitLiveStatus? live;
     var reachable = false;
+    String? liveStatusNotice;
     // The raw trackTrain body, kept so the coach sequence can be read out of the
     // response we are already paying for.
     dynamic trackData;
@@ -430,6 +526,12 @@ class TrackingController extends Notifier<TrackingState> {
         trainNumber: arg.trainNumber,
         date: arg.date,
       );
+      // Conserve 50-request free-tier quotas by slowing background polls.
+      final desiredPoll = res.usage.limit <= 100 ? _freeTierPoll : _livePoll;
+      if (desiredPoll != _activePollInterval) {
+        _activePollInterval = desiredPoll;
+        _schedulePoll(journey);
+      }
       // The request completed, so the network is genuinely usable — true even
       // when the answer is "schedule only", which is data, not a failure.
       reachable = true;
@@ -443,6 +545,17 @@ class TrackingController extends Notifier<TrackingState> {
       // reported as offline: doing so would engage GPS tracking for a problem
       // GPS cannot solve. Only `unknown` might be a genuine transport failure.
       reachable = e.code != RailKitErrorCode.unknown;
+      liveStatusNotice = switch (e.code) {
+        RailKitErrorCode.inactiveKey || RailKitErrorCode.invalidKey =>
+          'Live RailKit feed rejected key/plan — deploy updated Supabase Edge Functions & check RAILKIT_API_KEY.',
+        RailKitErrorCode.notConfigured =>
+          'Live RailKit API secret is not configured on the server.',
+        RailKitErrorCode.quotaExceeded =>
+          'Monthly RailKit request budget reached — showing timetable estimate.',
+        RailKitErrorCode.functionNotDeployed =>
+          'Live tracking function is not deployed on Supabase yet.',
+        _ => null,
+      };
       debugPrint('[Tracking] live status rejected for ${arg.trainNumber}: $e');
       live = null;
     } catch (e) {
@@ -568,18 +681,35 @@ class TrackingController extends Notifier<TrackingState> {
         return;
       }
 
-      // Calculate real schedule-based position from wall-clock time
-      final scheduledPos = _estimateSchedulePosition(
-        journey,
-        delayMinutes: live?.delayMinutes ?? 0,
-      );
+      final updatedJourney =
+          live != null ? _withStationStatus(journey, live) : journey;
+      final notStarted =
+          (live != null && !live.started) ||
+          _isScheduleNotStarted(updatedJourney);
+
+      // Calculate real schedule-based position from wall-clock time unless the
+      // journey is confirmed not started for this departure date.
+      final scheduledPos = notStarted
+          ? LivePosition(
+              fromIndex: 0,
+              segmentProgress: 0,
+              status: DelayStatus.notStarted,
+              delayMinutes: live?.delayMinutes ?? 0,
+              updatedAt: DateTime.now(),
+            )
+          : _estimateSchedulePosition(
+              updatedJourney,
+              delayMinutes: live?.delayMinutes ?? 0,
+            );
 
       state = TrackingReady(
-        journey: journey,
+        journey: updatedJourney,
         position: scheduledPos,
         live: false,
         source: PositionSource.scheduleOnly,
         lastSyncedAt: syncedAt,
+        liveStatusNotice: liveStatusNotice,
+        notStarted: notStarted,
       );
       return;
     }
@@ -600,10 +730,16 @@ class TrackingController extends Notifier<TrackingState> {
     // The visible symptom was a marker two stops ahead of the train: with no
     // resolvable station the estimate falls back to scheduled times offset by a
     // single global delay, so any under-reported delay silently becomes distance.
-    final res = PositionResolution.resolve(
+    final directRes = PositionResolution.resolve(
       journey.stations,
       live.currentStationCode,
     );
+    final res = directRes.resolved
+        ? directRes
+        : PositionResolution.resolveFromStoppages(
+            journey.stations,
+            live.stationStatus,
+          );
 
     if (!res.resolved) {
       // Sampled, not exhaustive: a RailRadar route carries pass-through points
@@ -614,10 +750,17 @@ class TrackingController extends Notifier<TrackingState> {
           .join(', ');
       debugPrint(
         '[Tracking] POSITION UNRESOLVED for ${arg.trainNumber}: live status '
-        'reported currentStationCode=${res.code ?? '<null>'} which matches no '
-        'station on the ${journey.stations.length}-stop route. Falling back to '
-        'schedule estimate and reporting ${res.source.name}, NOT liveApi. '
+        'reported currentStationCode=${directRes.code ?? '<null>'} which matches '
+        'no station on the ${journey.stations.length}-stop route. Falling back '
+        'to schedule estimate and reporting ${res.source.name}, NOT liveApi. '
         'First route codes: [$sample]',
+      );
+    } else if (!directRes.resolved) {
+      debugPrint(
+        '[Tracking] direct code ${directRes.code ?? '<null>'} absent from '
+        'route for ${arg.trainNumber}; anchored to observed stoppage '
+        '${res.code} -> index ${res.index} of ${journey.stations.length}, '
+        'delay ${live.delayMinutes}m',
       );
     } else {
       debugPrint(
@@ -648,6 +791,7 @@ class TrackingController extends Notifier<TrackingState> {
       live: res.live,
       source: res.source,
       lastSyncedAt: syncedAt,
+      notStarted: false,
     );
   }
 

@@ -88,6 +88,14 @@ class TrackingReady extends TrackingState {
   /// distance-over-assumed-speed is known.
   final int? etaOverrideMinutes;
 
+  /// Non-null when the live running-status feed failed (e.g. inactive key,
+  /// missing SDK signature headers, quota exceeded) and the screen fell back
+  /// to schedule estimation.
+  final String? liveStatusNotice;
+
+  /// True when the train has not yet started from its origin for this date.
+  final bool notStarted;
+
   const TrackingReady({
     required this.journey,
     required this.position,
@@ -96,6 +104,8 @@ class TrackingReady extends TrackingState {
     this.lastSyncedAt,
     this.measuredSpeedKmh,
     this.etaOverrideMinutes,
+    this.liveStatusNotice,
+    this.notStarted = false,
   });
 
   /// Assumed cruising speed, used to turn remaining distance into an ETA.

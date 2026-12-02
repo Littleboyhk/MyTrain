@@ -389,7 +389,13 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Positioned.fill(child: RailTrackPaint(startY: startY, endY: endY)),
+        Positioned.fill(
+          child: RailTrackPaint(
+            startY: startY,
+            endY: endY,
+            rowTop: widget.rowTop,
+          ),
+        ),
         Positioned(
           left: 0,
           right: 0,
@@ -463,7 +469,7 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
 
     if (isStartEndpoint) {
       return Padding(
-        padding: const EdgeInsets.only(top: 0, right: 8),
+        padding: const EdgeInsets.only(top: 2, right: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -474,7 +480,7 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
               softWrap: false,
               style: AppText.label.copyWith(
                 color: _isPassed ? g.textSecondary : g.textPrimary,
-                fontSize: 12.5,
+                fontSize: 10.5,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -485,7 +491,7 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
               softWrap: false,
               style: AppText.label.copyWith(
                 color: g.textMuted,
-                fontSize: 12.5,
+                fontSize: 10.5,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -496,7 +502,7 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
 
     if (isEndEndpoint) {
       return Padding(
-        padding: const EdgeInsets.only(top: 0, left: 8),
+        padding: const EdgeInsets.only(top: 2, left: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           mainAxisSize: MainAxisSize.min,
@@ -507,7 +513,7 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
               softWrap: false,
               style: AppText.label.copyWith(
                 color: _isPassed ? g.textSecondary : g.textPrimary,
-                fontSize: 12.5,
+                fontSize: 10.5,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -518,7 +524,7 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
               softWrap: false,
               style: AppText.label.copyWith(
                 color: g.textMuted,
-                fontSize: 12.5,
+                fontSize: 10.5,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -539,7 +545,7 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
 
     return Padding(
       padding: EdgeInsets.only(
-        top: 2,
+        top: 3,
         left: isArrival ? 0 : 8,
         right: isArrival ? 8 : 0,
       ),
@@ -558,12 +564,12 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
             overflow: TextOverflow.visible,
             style: AppText.label.copyWith(
               color: _isPassed ? g.textSecondary : g.textPrimary,
-              fontSize: 13.5,
+              fontSize: 11.0,
               fontWeight: FontWeight.w600,
             ),
           ),
           if (second != null) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
             // Last-resort guard: the column width already grows with the text
             // scale, but a long localised string must shrink rather than overflow.
             FittedBox(
@@ -606,7 +612,7 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
         softWrap: false,
         style: AppText.label.copyWith(
           color: colour,
-          fontSize: 13.5,
+          fontSize: 11.0,
           fontWeight: FontWeight.w700,
         ),
       );
@@ -626,7 +632,7 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
       children: [
         if (!isArrival) ...[
           _projLabel(context),
-          const SizedBox(width: 3),
+          const SizedBox(width: 2),
         ],
         Text(
           Fmt.hhmm(projected),
@@ -634,12 +640,12 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
           softWrap: false,
           style: AppText.label.copyWith(
             color: AppColors.delayed,
-            fontSize: 13.5,
+            fontSize: 11.0,
             fontWeight: FontWeight.w700,
           ),
         ),
         if (isArrival) ...[
-          const SizedBox(width: 3),
+          const SizedBox(width: 2),
           _projLabel(context),
         ],
       ],
@@ -651,7 +657,7 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
         '~',
         style: AppText.label.copyWith(
           color: AppColors.delayed.withValues(alpha: 0.8),
-          fontSize: 12.5,
+          fontSize: 10.5,
           fontWeight: FontWeight.w800,
         ),
       );
@@ -692,28 +698,62 @@ class _RailStationRowState extends ConsumerState<RailStationRow> {
                 style: nameStyle,
               ),
             ),
-            // "+N" cue: how many local stops are folded after this station. This
-            // is the only hint the run exists — without it the reveal is
-            // undiscoverable now the pill and the bar are both gone.
+            // "+N" cue: interactive pill showing how many local stops sit
+            // folded after this main station, flipping cleanly when open.
             if (_hasLocals)
-              Padding(
-                padding: const EdgeInsets.only(left: 6, right: 3),
-                child: Text(
-                  '+${widget.hiddenAfterCount}',
-                  style: AppText.label.copyWith(
-                    color: g.textMuted,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+              AnimatedContainer(
+                duration: Motion.expand,
+                curve: Motion.emphasized,
+                margin: const EdgeInsets.only(left: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: widget.localsExpanded
+                      ? GlassTheme.accentViolet.withValues(alpha: 0.20)
+                      : g.fill.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: widget.localsExpanded
+                        ? GlassTheme.accentViolet.withValues(alpha: 0.55)
+                        : g.border.withValues(alpha: 0.35),
                   ),
                 ),
-              ),
-            // No chevron when there is nothing to expand — a plain station with
-            // its times already on the row is not tappable.
-            if (_tappable)
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '+${widget.hiddenAfterCount}',
+                      style: AppText.label.copyWith(
+                        color: widget.localsExpanded
+                            ? (g.isDark
+                                ? const Color(0xFFC4B5FD)
+                                : GlassTheme.accentIndigo)
+                            : g.textSecondary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    AnimatedRotation(
+                      turns: widget.localsExpanded ? 0.5 : 0,
+                      duration: Motion.expand,
+                      curve: Motion.emphasized,
+                      child: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 16,
+                        color: widget.localsExpanded
+                            ? (g.isDark
+                                ? const Color(0xFFC4B5FD)
+                                : GlassTheme.accentIndigo)
+                            : g.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            // Plain detail card chevron when there are no locals to reveal.
+            else if (_tappable)
               AnimatedRotation(
-                // For a run-owning station the chevron tracks the run; otherwise
-                // it tracks this row's own detail card.
-                turns: (_hasLocals ? widget.localsExpanded : _expanded) ? 0.5 : 0,
+                turns: _expanded ? 0.5 : 0,
                 duration: Motion.expand,
                 curve: Motion.emphasized,
                 child: Icon(

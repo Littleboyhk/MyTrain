@@ -152,7 +152,7 @@ class _LiquidGlassPanel extends StatelessWidget {
   }
 }
 
-/// Specular rim: bright hairline along the top edge fading toward the bottom.
+/// Uniform frosted rim around every glass button and pill.
 class _RimPainter extends CustomPainter {
   _RimPainter(this.shape);
   final ShapeBorder shape;
@@ -161,16 +161,13 @@ class _RimPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
     final path = shape.getOuterPath(rect.deflate(0.8));
+    final isDark = AppColors.brightness == Brightness.dark;
     canvas.drawPath(
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [AppColors.glassHighlight, AppColors.glassStroke],
-        ).createShader(rect),
+        ..strokeWidth = 1.0
+        ..color = Colors.white.withValues(alpha: isDark ? 0.18 : 0.55),
     );
   }
 

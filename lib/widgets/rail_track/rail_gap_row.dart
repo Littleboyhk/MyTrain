@@ -98,7 +98,7 @@ class RailGapRow extends StatelessWidget {
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-                const Positioned.fill(child: RailTrackPaint()),
+                Positioned.fill(child: RailTrackPaint(rowTop: rowTop)),
                 TrainMarkerSlot(
                   offset: markerOffset,
                   rowTop: rowTop,
@@ -171,7 +171,7 @@ class RailDayDividerRow extends StatelessWidget {
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-                const Positioned.fill(child: RailTrackPaint()),
+                Positioned.fill(child: RailTrackPaint(rowTop: rowTop)),
                 TrainMarkerSlot(
                   offset: markerOffset,
                   rowTop: rowTop,
