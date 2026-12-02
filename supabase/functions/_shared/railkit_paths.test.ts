@@ -15,6 +15,7 @@ Deno.test("RailKit REST transport uses the current API host", () => {
 
 Deno.test("RailKit dates convert from the app ISO format", () => {
   assertEquals(toRailkitDate("2026-10-24"), "24-10-2026");
+  assertMatch(toRailkitDate(""), /^\d{2}-\d{2}-\d{4}$/);
 });
 
 Deno.test("RailKit endpoints use the documented v1 routes", () => {
@@ -65,6 +66,37 @@ Deno.test("RailKit endpoints use the documented v1 routes", () => {
     "/api/v1/trains/12301/history/23-10-2026",
   );
   assertEquals(railkitPaths.cancelList(), "/api/v1/trains/cancelled");
+  assertEquals(
+    railkitPaths.trackV2("20888", "02-12-2026"),
+    "/api/v2/trains/20888/live/02-12-2026",
+  );
+  assertEquals(
+    railkitPaths.trainDelays("12342"),
+    "/api/v1/trains/12342/delays",
+  );
+  assertEquals(railkitPaths.liveTrainMap(), "/api/v1/trains/live-map");
+  assertEquals(
+    railkitPaths.stationTimetable("ASN", "02-12-2026"),
+    "/api/v1/stations/ASN/timetable?date=02-12-2026",
+  );
+  assertEquals(railkitPaths.stationByCode("NDLS"), "/api/v1/stations/NDLS");
+  assertEquals(
+    railkitPaths.stationAmenities("ASN"),
+    "/api/v1/stations/ASN/amenities",
+  );
+  assertEquals(
+    railkitPaths.stationsByName("new delhi"),
+    "/api/v1/stations/search?name=new%20delhi",
+  );
+  assertEquals(
+    railkitPaths.stationRoutes("NDLS", "CNB"),
+    "/api/v1/stations/route/NDLS/CNB",
+  );
+  assertEquals(railkitPaths.trainByNumber("12345"), "/api/v1/trains/12345");
+  assertEquals(
+    railkitPaths.trainsByName("rajdhani"),
+    "/api/v1/trains/search?name=rajdhani",
+  );
 });
 
 Deno.test("RailKit path segments are escaped", () => {

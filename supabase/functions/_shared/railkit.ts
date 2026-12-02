@@ -366,6 +366,25 @@ export const railkitPaths = {
   trainHistory: (trainNumber: string, date: string) =>
     `/api/v1/trains/${seg(trainNumber)}/history/${seg(date)}`,
   cancelList: () => `/api/v1/trains/cancelled`,
+  trackV2: (trainNumber: string, date: string) =>
+    `/api/v2/trains/${seg(trainNumber)}/live/${seg(date)}`,
+  trainDelays: (trainNumber: string) =>
+    `/api/v1/trains/${seg(trainNumber)}/delays`,
+  liveTrainMap: () => `/api/v1/trains/live-map`,
+  stationTimetable: (stationCode: string, date?: string) =>
+    `/api/v1/stations/${seg(stationCode)}/timetable` +
+    (date ? `?date=${encodeURIComponent(date.trim())}` : ""),
+  stationByCode: (stationCode: string) =>
+    `/api/v1/stations/${seg(stationCode)}`,
+  stationAmenities: (stationCode: string) =>
+    `/api/v1/stations/${seg(stationCode)}/amenities`,
+  stationsByName: (name: string) =>
+    `/api/v1/stations/search?name=${encodeURIComponent(name.trim())}`,
+  stationRoutes: (fromCode: string, toCode: string) =>
+    `/api/v1/stations/route/${seg(fromCode)}/${seg(toCode)}`,
+  trainByNumber: (trainNumber: string) => `/api/v1/trains/${seg(trainNumber)}`,
+  trainsByName: (name: string) =>
+    `/api/v1/trains/search?name=${encodeURIComponent(name.trim())}`,
 } as const;
 
 export const rk = {
@@ -430,6 +449,43 @@ export const rk = {
 
   /// GET /api/v1/trains/cancelled
   cancelList: () => request(railkitPaths.cancelList()),
+
+  /// GET /api/v2/trains/:trainNumber/live/:date
+  trackV2: (trainNumber: string, date: string) =>
+    request(railkitPaths.trackV2(trainNumber, date)),
+
+  /// GET /api/v1/trains/:trainNo/delays
+  trainDelays: (trainNumber: string) =>
+    request(railkitPaths.trainDelays(trainNumber)),
+
+  /// GET /api/v1/trains/live-map (Scale plan)
+  liveTrainMap: () => request(railkitPaths.liveTrainMap()),
+
+  /// GET /api/v1/stations/:stationCode/timetable?date=DD-MM-YYYY
+  stationTimetable: (stationCode: string, date?: string) =>
+    request(railkitPaths.stationTimetable(stationCode, date)),
+
+  /// GET /api/v1/stations/:stationCode
+  stationByCode: (stationCode: string) =>
+    request(railkitPaths.stationByCode(stationCode)),
+
+  /// GET /api/v1/stations/:stationCode/amenities
+  stationAmenities: (stationCode: string) =>
+    request(railkitPaths.stationAmenities(stationCode)),
+
+  /// GET /api/v1/stations/search?name=...
+  stationsByName: (name: string) => request(railkitPaths.stationsByName(name)),
+
+  /// GET /api/v1/stations/route/:fromStationCode/:toStationCode
+  stationRoutes: (fromCode: string, toCode: string) =>
+    request(railkitPaths.stationRoutes(fromCode, toCode)),
+
+  /// GET /api/v1/trains/:trainNumber
+  trainByNumber: (trainNumber: string) =>
+    request(railkitPaths.trainByNumber(trainNumber)),
+
+  /// GET /api/v1/trains/search?name=...
+  trainsByName: (name: string) => request(railkitPaths.trainsByName(name)),
 };
 
 /// RailKit resolves (HTTP 200) with `{success:false, error:"..."}` instead of
@@ -478,10 +534,19 @@ export const TTL = {
   cancelList: 10 * 60, // 10 min
 } as const;
 
+export function todayIstRailkitDate(now: Date = new Date()): string {
+  // IST is UTC+05:30 (19,800,000 ms).
+  const ist = new Date(now.getTime() + 19_800_000);
+  const d = String(ist.getUTCDate()).padStart(2, "0");
+  const m = String(ist.getUTCMonth() + 1).padStart(2, "0");
+  const y = String(ist.getUTCFullYear());
+  return `${d}-${m}-${y}`;
+}
+
 export function toRailkitDate(isoDate: string): string {
-  if (!isoDate || isoDate.trim() === "") return "today";
+  if (!isoDate || isoDate.trim() === "") return todayIstRailkitDate();
   const parts = isoDate.trim().split("-");
-  if (parts.length !== 3) return "today";
+  if (parts.length !== 3) return todayIstRailkitDate();
   const [y, m, d] = parts;
   return `${d.padStart(2, "0")}-${m.padStart(2, "0")}-${y}`;
 }
